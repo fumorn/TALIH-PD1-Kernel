@@ -1968,3 +1968,67 @@ void susfs_sus_kstat_spoof_inotify_fdinfo(unsigned long *out_target_ino,
 	}
 }
 EXPORT_SYMBOL(susfs_sus_kstat_spoof_inotify_fdinfo);
+
+/*
+ * OPEN_REDIRECT has a forward half in fs/namei.c: when the app opens an inode
+ * flagged AS_FLAGS_OPEN_REDIRECT the returned filename is swapped for the
+ * redirected path. That alone leaves the original path visible through two
+ * back doors, both of which resolve the dentry directly instead of walking
+ * to it:
+ *
+ *   - readlink(2), and therefore /proc/<pid>/fd/N
+ *   - /proc/<pid>/maps, which prints the dentry name of each file mapping
+ *
+ * Both used to leak the redirect's target. These helpers answer with the
+ * redirected path instead, matching v2.4.0's *_spoof_* group.
+ */
+int susfs_open_redirect_spoof_readlink(struct inode *inode, char __user *buffer,
+				       int buflen)
+{
+	struct st_susfs_open_redirect_hlist *entry;
+	size_t len;
+
+	if (!inode || !buffer || buflen <= 0)
+		return -EINVAL;
+
+	hash_for_each_possible(OPEN_REDIRECT_HLIST, entry, node, inode->i_ino) {
+		if (entry->target_ino != inode->i_ino)
+			continue;
+
+		len = strlen(entry->redirected_pathname);
+		if (len >= (size_t)buflen)
+			return -ENAMETOOLONG;
+
+		if (copy_to_user(buffer, entry->redirected_pathname, len))
+			return -EFAULT;
+
+		return len;
+	}
+
+	return -ENOENT;
+}
+EXPORT_SYMBOL(susfs_open_redirect_spoof_readlink);
+
+/*
+ * Returns 1 and sets *out_name to the redirected path when the inode is
+ * redirected, 0 when it is not. The name is a pointer into the hash entry, so
+ * the caller must consume it before the entry can be freed; that is the same
+ * lifetime rule as the forward path in fs/namei.c.
+ */
+int susfs_open_redirect_spoof_show_map_vma(struct inode *inode, const char **out_name)
+{
+	struct st_susfs_open_redirect_hlist *entry;
+
+	if (!inode || !out_name)
+		return 0;
+
+	hash_for_each_possible(OPEN_REDIRECT_HLIST, entry, node, inode->i_ino) {
+		if (entry->target_ino != inode->i_ino)
+			continue;
+		*out_name = entry->redirected_pathname;
+		return 1;
+	}
+
+	return 0;
+}
+EXPORT_SYMBOL(susfs_open_redirect_spoof_show_map_vma);

@@ -5042,6 +5042,21 @@ int vfs_readlink(struct dentry *dentry, char __user *buffer, int buflen)
 {
 	struct inode *inode = d_inode(dentry);
 
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+	/*
+	 * readlink resolves the dentry directly instead of walking to it, so
+	 * the forward redirect in link_path_walk never sees it. Answer with
+	 * the redirected path here, or the target stays visible.
+	 */
+	if (inode && inode->i_mapping &&
+	    test_bit(AS_FLAGS_OPEN_REDIRECT, &inode->i_mapping->flags)) {
+		int ret = susfs_open_redirect_spoof_readlink(inode, buffer, buflen);
+
+		if (ret >= 0)
+			return ret;
+	}
+#endif
+
 	if (unlikely(!(inode->i_opflags & IOP_DEFAULT_READLINK))) {
 		if (unlikely(inode->i_op->readlink))
 			return inode->i_op->readlink(dentry, buffer, buflen);

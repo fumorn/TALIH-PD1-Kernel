@@ -396,6 +396,28 @@ bypass_orig_flow:
 	 */
 	if (file) {
 		seq_pad(m, ' ');
+
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+		/*
+		 * maps prints the dentry name of the mapping. seq_file_path()
+		 * resolves the path from the file's dentry, which bypasses the
+		 * forward redirect and would reveal the redirect target.
+		 */
+		{
+			struct inode *fi_inode = file_inode(file);
+			const char *spoofed = NULL;
+
+			if (fi_inode && fi_inode->i_mapping &&
+			    test_bit(AS_FLAGS_OPEN_REDIRECT,
+				     &fi_inode->i_mapping->flags) &&
+			    susfs_open_redirect_spoof_show_map_vma(fi_inode, &spoofed) &&
+			    spoofed) {
+				seq_puts(m, spoofed);
+				goto done;
+			}
+		}
+#endif
+
 		seq_file_path(m, file, "\n");
 		goto done;
 	}

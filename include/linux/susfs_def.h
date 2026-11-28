@@ -90,3 +90,15 @@
 #define CMD_SUSFS_UMOUNT_FOR_ZYGOTE_ISO_SERVICE 0x55562
 #define CMD_SUSFS_ENABLE_AVC_LOG_SPOOFING 0x60010
 #define CMD_SUSFS_ADD_SUS_MAP 0x60020
+
+/*
+ * Reverse-direction OPEN_REDIRECT lookups. Declared here for the same reason
+ * as susfs_is_inode_sus_path(): fs/namei.c and fs/proc/task_mmu.c include only
+ * susfs_def.h.
+ */
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+struct inode;
+int susfs_open_redirect_spoof_readlink(struct inode *inode, char __user *buffer,
+				       int buflen);
+int susfs_open_redirect_spoof_show_map_vma(struct inode *inode, const char **out_name);
+#endif
