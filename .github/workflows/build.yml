@@ -45,42 +45,32 @@ jobs:
         run: |
           set -euxo pipefail
           export DEBIAN_FRONTEND=noninteractive
-          sudo rm -f /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
-          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<'EOF'
-          Types: deb
-          URIs: https://archive.ubuntu.com/ubuntu/
-          Suites: noble noble-updates
-          Components: main universe restricted multiverse
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-
-          Types: deb
-          URIs: https://security.ubuntu.com/ubuntu/
-          Suites: noble-security
-          Components: main universe restricted multiverse
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          EOF
-          sudo tee /etc/apt/apt.conf.d/99retry >/dev/null <<'EOF'
-          Acquire::Retries "5";
-          Acquire::http::Timeout "120";
-          Acquire::https::Timeout "120";
-          EOF
-          # The runner image carries its own archive snapshot, and the noble
-          # archive moves its cross-toolchain point releases. Mixing suites
-          # (updates without the matching binutils-common, or base-only while
-          # gcc-aarch64-linux-gnu asks for the updates-era cpp) leaves
-          # gcc-aarch64-linux-gnu unresolvable. Start from a fully upgraded
-          # base so apt resolves one consistent generation, then retry with
-          # --fix-missing if a mirror is briefly out of sync.
+          # The Ubuntu noble archive re-points its cross-gcc packages between
+          # point releases and periodically leaves
+          #   gcc-aarch64-linux-gnu -> cpp-aarch64-linux-gnu (= 4:13.2.0-7ubuntu1)
+          # referencing a version that is no longer in the pool, which makes
+          # every suite combination unresolvable. This build never invokes a
+          # cross GCC anyway: CC is clang and the AOSP clang prebuilt ships
+          # ld.lld, llvm-ar/nm/objcopy/objdump/strip. So install only the
+          # host-side pieces the kernel build genuinely needs and keep the
+          # archive out of the toolchain decision entirely.
           sudo apt-get update
-          sudo apt-get dist-upgrade -y
           sudo apt-get install -y --no-install-recommends \
-            gcc-aarch64-linux-gnu libssl-dev flex bison bc ccache \
-            || {
-              echo "::warning::cross gcc install failed, retrying with --fix-missing"
-              sudo apt-get install -y --fix-missing --no-install-recommends \
-                gcc-aarch64-linux-gnu libssl-dev flex bison bc ccache
+            libssl-dev flex bison bc ccache
+
+          # Cross binutils are still needed for a few host-tool paths and for
+          # objdump-friendly artifacts; they have no gcc in the dependency
+          # chain, so they cannot reintroduce the cpp/gcc pin.
+          sudo apt-get install -y --no-install-recommends \
+            binutils-aarch64-linux-gnu || {
+              echo "::warning::cross binutils unavailable, relying on LLVM tools"
             }
-          aarch64-linux-gnu-gcc --version | head -1
+
+          echo "--- toolchain smoke test ---"
+          /opt/clang/bin/clang --version | head -1
+          /opt/clang/bin/ld.lld --version | head -1
+          which flex bison bc ccache
+          aarch64-linux-gnu-ld --version 2>/dev/null | head -1 || true
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -99,9 +89,13 @@ jobs:
           export CCACHE_DIR="$HOME/.ccache"
           export CCACHE_COMPILERCHECK=content
           ccache --zero-stats
+          # Use the LLVM binutils that ship with the prebuilt clang so the
+          # build has no dependency on a cross GCC toolchain at all.
           make ARCH=arm64 CC="ccache clang" \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
+            LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             KBUILD_BUILD_VERSION="${{ github.run_number }}" \
             -j"$(nproc)" -k Image dtbs
           ccache --show-stats
