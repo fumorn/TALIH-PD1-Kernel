@@ -1653,6 +1653,85 @@ static void susfs_run_extra_works(struct work_struct *work) {
 }
 
 /* ------------------------------------------------------------------
+ * SELinux type / AVD tracking for AVC log spoofing.
+ *
+ * Nova's sepolicy code calls susfs_add_sus_type() for every type it adds and
+ * susfs_add_sus_avd_allowed_by_type() for every allow rule it rewrites. The
+ * second call records the policy's own allowed bitmap before the rule is
+ * inverted, so security_compute_av() can restore it later and the resulting
+ * audit records look like the stock policy's decisions.
+ * ------------------------------------------------------------------ */
+static DEFINE_MUTEX(susfs_mutex_lock_sus_type);
+static DEFINE_HASHTABLE(SUS_TYPE_HLIST, 10);
+
+struct st_susfs_sus_type_hlist {
+	struct hlist_node node;
+};
+
+static DEFINE_MUTEX(susfs_mutex_lock_sus_avd_allowed_hlist);
+static DEFINE_HASHTABLE(SUS_AVD_ALLOWED_HLIST, 18);
+
+struct susfs_sus_av_rule {
+	struct hlist_node node;
+	u32 s_type;
+	u32 t_type;
+	u32 c_type;
+	u32 orig_avd_allowed;
+};
+
+static inline u32 susfs_av_rule_hash(u32 ssid, u32 tsid, u16 tclass)
+{
+	u32 h;
+
+	h = hash_32(ssid, 32);
+	h ^= rol32(hash_32(tsid, 32), 13);
+	h ^= rol32(hash_32((u32)tclass, 32), 19);
+
+	h += h << 13;
+	h ^= h >> 7;
+	h += h << 17;
+	h ^= h >> 5;
+
+	return h;
+}
+
+bool susfs_is_sus_type(u32 type_value)
+{
+	struct st_susfs_sus_type_hlist *entry;
+
+	hash_for_each_possible(SUS_TYPE_HLIST, entry, node, type_value)
+		return true;
+
+	return false;
+}
+EXPORT_SYMBOL(susfs_is_sus_type);
+
+/*
+ * Restore the pre-inversion allowed bitmap for this (s_type, t_type, c_type)
+ * triple. Called from security_compute_av() right after
+ * context_struct_compute_av() has filled avd->allowed.
+ */
+void susfs_spoof_avd_allowed(u32 s_type, u32 t_type, u32 c_type, u32 *avd_allowed)
+{
+	struct susfs_sus_av_rule *entry;
+	u32 key;
+
+	if (!avd_allowed)
+		return;
+
+	key = susfs_av_rule_hash(s_type, t_type, c_type);
+	hash_for_each_possible(SUS_AVD_ALLOWED_HLIST, entry, node, key) {
+		if (entry->s_type == s_type &&
+		    entry->t_type == t_type &&
+		    entry->c_type == c_type) {
+			*avd_allowed = entry->orig_avd_allowed;
+			return;
+		}
+	}
+}
+EXPORT_SYMBOL(susfs_spoof_avd_allowed);
+
+/* ------------------------------------------------------------------
  * SukiSU Nova compatibility layer.
  *
  * Nova's hook code (hook/setuid_hook.c, selinux/sepolicy.c,
@@ -1698,16 +1777,74 @@ EXPORT_SYMBOL(susfs_is_current_proc_umounted_app);
  * works, only the type-indexed AVC-log bitmap is unavailable. */
 int susfs_add_sus_type(const char *secctx, u32 type_value)
 {
-	SUSFS_LOGI("susfs_add_sus_type(%s, %u): not tracked on 4.14\n",
+	struct st_susfs_sus_type_hlist *new_entry, *tmp_entry;
+	struct hlist_node *tmp_hlist_node;
+	int err = 0;
+
+	mutex_lock(&susfs_mutex_lock_sus_type);
+	hash_for_each_possible_safe(SUS_TYPE_HLIST, tmp_entry, tmp_hlist_node,
+				    node, type_value) {
+		SUSFS_LOGE("secctx '%s', type_value '%u', was added before already\n",
+			   secctx ? secctx : "(null)", type_value);
+		err = -EINVAL;
+		goto unlock;
+	}
+
+	new_entry = kzalloc(sizeof(*new_entry), GFP_KERNEL);
+	if (!new_entry) {
+		err = -ENOMEM;
+		goto unlock;
+	}
+
+	hash_add(SUS_TYPE_HLIST, &new_entry->node, type_value);
+	SUSFS_LOGI("secctx '%s', type '%u' added to SUS_TYPE_HLIST\n",
 		   secctx ? secctx : "(null)", type_value);
-	return 0;
+unlock:
+	mutex_unlock(&susfs_mutex_lock_sus_type);
+	return err;
 }
 EXPORT_SYMBOL(susfs_add_sus_type);
 
 int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type,
 				      u32 orig_avd_allowed)
 {
-	return 0;
+	struct susfs_sus_av_rule *entry, *tmp_entry;
+	struct hlist_node *tmp_hlist_node;
+	u32 key;
+	int err = 0;
+
+	key = susfs_av_rule_hash(s_type, t_type, c_type);
+
+	mutex_lock(&susfs_mutex_lock_sus_avd_allowed_hlist);
+	hash_for_each_possible_safe(SUS_AVD_ALLOWED_HLIST, tmp_entry,
+				    tmp_hlist_node, node, key) {
+		if (tmp_entry->s_type == s_type &&
+		    tmp_entry->t_type == t_type &&
+		    tmp_entry->c_type == c_type) {
+			/* First sighting wins: it recorded the policy's own
+			 * decision before any inversion, which is exactly what
+			 * the spoof has to restore.
+			 */
+			goto unlock;
+		}
+	}
+
+	entry = kzalloc(sizeof(*entry), GFP_ATOMIC);
+	if (!entry) {
+		err = -ENOMEM;
+		goto unlock;
+	}
+
+	entry->s_type = s_type;
+	entry->t_type = t_type;
+	entry->c_type = c_type;
+	entry->orig_avd_allowed = orig_avd_allowed;
+	hash_add(SUS_AVD_ALLOWED_HLIST, &entry->node, key);
+	SUSFS_LOGI("av_rule '%u %u %u %u' added to SUS_AVD_ALLOWED_HLIST\n",
+		   s_type, t_type, c_type, orig_avd_allowed);
+unlock:
+	mutex_unlock(&susfs_mutex_lock_sus_avd_allowed_hlist);
+	return err;
 }
 EXPORT_SYMBOL(susfs_add_sus_avd_allowed_by_type);
 
