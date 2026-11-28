@@ -230,16 +230,43 @@ int ksu_handle_stat_kernel(int *dfd, struct filename **filename_ptr, int *flags)
  * These match the declarations the fs call sites carry and operate on the
  * user string, so they are safe at syscall entry.
  */
+/*
+ * Minimal su-path matcher for the syscall-entry call sites. The full
+ * is_su_allowed()/is_user_filename_su() pair lives in the non-SUSFS
+ * branch and depends on ksu_sucompat_key, which only exists when the
+ * syscall-table / branch-link backends are compiled in. Here the gating
+ * is the plain ksu_su_compat_enabled flag plus the untagged user pointer,
+ * and the comparison is done straight off the user string.
+ */
+static __always_inline bool ksu_fs_user_path_is_su(const char __user **filename_user)
+{
+	char buf[16] = { 0 };
+	const char __user *name;
+
+	if (!filename_user)
+		return false;
+
+	name = *filename_user;
+	if (!name)
+		return false;
+
+	if (copy_from_user(buf, (const void __user *)untagged_addr((unsigned long)name),
+			   sizeof(SU_PATH)))
+		return false;
+
+	return !strcmp(buf, SU_PATH);
+}
+
 static __always_inline void ksu_sucompat_user_common_fs(const char __user **filename_user,
 							const char *syscall_name)
 {
 	if (!filename_user || !*filename_user)
 		return;
 
-	if (!is_su_allowed((const void **)filename_user))
+	if (!ksu_su_compat_active())
 		return;
 
-	if (!is_user_filename_su(filename_user))
+	if (!ksu_fs_user_path_is_su(filename_user))
 		return;
 
 	if (!__builtin_strcmp(syscall_name, "sys_faccessat"))
