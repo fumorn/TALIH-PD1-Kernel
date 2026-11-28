@@ -92,12 +92,21 @@ int vfs_statfs(const struct path *path, struct kstatfs *buf)
 		 * leaves statfs() reporting f_type == overlay for a mount the
 		 * process cannot see. Report the underlying filesystem
 		 * instead so the two views agree.
+		 *
+		 * Overlays stack: /system/bin (257) sits on an overlay of
+		 * /system (253), which sits on the real mount (32). Walk the
+		 * whole chain, bounded so a pathological parent cycle cannot
+		 * spin here.
 		 */
-		if (mnt->mnt_parent && mnt->mnt_parent != mnt &&
-		    mnt->mnt.mnt_sb &&
-		    mnt->mnt.mnt_sb->s_type &&
-		    !strcmp(mnt->mnt.mnt_sb->s_type->name, "overlay"))
-			mnt = mnt->mnt_parent;
+		{
+			int depth = 8;
+
+			while (depth-- > 0 &&
+			       mnt->mnt_parent && mnt->mnt_parent != mnt &&
+			       mnt->mnt.mnt_sb && mnt->mnt.mnt_sb->s_type &&
+			       !strcmp(mnt->mnt.mnt_sb->s_type->name, "overlay"))
+				mnt = mnt->mnt_parent;
+		}
 	}
 	error = statfs_by_dentry(mnt->mnt.mnt_root, buf);
 	if (!error)
