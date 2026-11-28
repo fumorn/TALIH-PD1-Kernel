@@ -9,7 +9,24 @@
 #include <linux/path.h>
 #include <linux/susfs_def.h>
 
-#define SUSFS_VERSION "v2.2.0"
+/*
+ * Version string. The `-talih.N' suffix marks this as the TALIH-PD1 (MT6771 /
+ * 4.14) port rather than an unmodified upstream release.
+ *
+ * What this port actually carries relative to upstream v2.2.0:
+ *   - the v2.4.0 SELinux type / AVD tracking used for AVC log spoofing
+ *     (SUS_TYPE_HLIST, SUS_AVD_ALLOWED_HLIST, susfs_spoof_avd_auditdeny)
+ *   - the v2.4.0 SUS_KSTAT coverage for inotify/fanotify fdinfo
+ *     (susfs_is_inode_sus_kstat, susfs_sus_kstat_spoof_inotify_fdinfo)
+ *   - the SukiSU Nova compatibility shims
+ *
+ * What it deliberately does NOT carry from v2.4.0:
+ *   - per-uid sus_path / priority filters (needs the v2.4.0 bitmap
+ *     machinery; CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER stays off)
+ *   - srcu-protected hlist readers (this port serialises with the existing
+ *     spinlocks/mutexes instead)
+ */
+#define SUSFS_VERSION "v2.4.0-talih.1"
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5,0,0)
 #define SUSFS_VARIANT "NON-GKI"
 #else
