@@ -17,6 +17,12 @@
 #include <linux/susfs_def.h>
 #endif
 
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+extern bool susfs_is_inode_sus_kstat(struct inode *inode);
+extern void susfs_sus_kstat_spoof_inotify_fdinfo(unsigned long *out_target_ino,
+						 dev_t *out_target_dev);
+#endif
+
 #include "inotify/inotify.h"
 #include "../fs/mount.h"
 
@@ -108,8 +114,19 @@ static void inotify_fdinfo(struct seq_file *m, struct fsnotify_mark *mark)
 		 * used only internally to the kernel.
 		 */
 		u32 mask = mark->mask & IN_ALL_EVENTS;
+		unsigned long ino = inode->i_ino;
+		dev_t dev = inode->i_sb->s_dev;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+		/* fdinfo prints the real ino/sdev per watch; a marked inode
+		 * must report its spoofed identity here too, or the SUS_KSTAT
+		 * disguise is trivially bypassed by reading inotify fdinfo.
+		 */
+		if (unlikely(susfs_is_inode_sus_kstat(inode)))
+			susfs_sus_kstat_spoof_inotify_fdinfo(&ino, &dev);
+#endif
 		seq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:%x ",
-			   inode_mark->wd, inode->i_ino, inode->i_sb->s_dev,
+			   inode_mark->wd, ino, dev,
 			   mask, mark->ignored_mask);
 		show_mark_fhandle(m, inode);
 		seq_putc(m, '\n');

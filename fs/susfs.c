@@ -1747,3 +1747,44 @@ bool susfs_ends_with(const char *str, const char *suffix)
 	return !strcmp(str + slen - tlen, suffix);
 }
 EXPORT_SYMBOL(susfs_ends_with);
+
+/*
+ * SUS_KSTAT coverage for the interfaces v2.2.0 did not hook.
+ *
+ * The original backport only spoofed vfs_getattr (fs/stat.c) and
+ * show_map_vma (fs/proc/task_mmu.c). generic_fillattr() already covers every
+ * stat path, including /proc/<pid>/fd/N, so the identity leak that remains is
+ * inotify/fanotify fdinfo, which prints the real ino and sdev per watch.
+ *
+ * readlink(/proc/<pid>/fd/N) is handled in fs/proc/fd.c itself: it hands the
+ * dentry back directly, so there is no spoofed path to substitute, and the
+ * only safe answer for a marked inode is to refuse resolving it.
+ */
+bool susfs_is_inode_sus_kstat(struct inode *inode)
+{
+	if (!inode)
+		return false;
+
+	return !!(inode->i_state & INODE_STATE_SUS_KSTAT);
+}
+EXPORT_SYMBOL(susfs_is_inode_sus_kstat);
+
+void susfs_sus_kstat_spoof_inotify_fdinfo(unsigned long *out_target_ino,
+					 dev_t *out_target_dev)
+{
+	struct st_susfs_sus_kstat_hlist *entry;
+
+	if (!out_target_ino || !out_target_dev)
+		return;
+
+	hash_for_each_possible(SUS_KSTAT_HLIST, entry, node, *out_target_ino) {
+		if (entry->target_ino != *out_target_ino)
+			continue;
+		*out_target_ino = entry->info.spoofed_ino;
+		*out_target_dev = entry->info.spoofed_dev;
+		SUSFS_LOGI("spoofed inotify fdinfo: ino=%lu dev=%u\n",
+			   *out_target_ino, *out_target_dev);
+		return;
+	}
+}
+EXPORT_SYMBOL(susfs_sus_kstat_spoof_inotify_fdinfo);

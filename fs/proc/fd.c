@@ -12,6 +12,10 @@
 #include <linux/fs.h>
 
 #include <linux/proc_fs.h>
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+extern bool susfs_is_inode_sus_kstat(struct inode *inode);
+#endif
+
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 #include <linux/susfs_def.h>
 #endif
@@ -172,9 +176,24 @@ static int proc_fd_link(struct dentry *dentry, struct path *path)
 		spin_lock(&files->file_lock);
 		fd_file = fcheck_files(files, fd);
 		if (fd_file) {
-			*path = fd_file->f_path;
-			path_get(&fd_file->f_path);
-			ret = 0;
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+			/* proc_fd_link() hands the dentry back directly, bypassing
+			 * the namei walk where SUS_PATH filtering lives, so a
+			 * marked inode would still disclose its real path through
+			 * readlink(/proc/<pid>/fd/N). There is no spoofed path to
+			 * point at, so refuse to resolve it: the fd stays open and
+			 * usable, the identity behind it stays private.
+			 */
+			if (unlikely(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) &&
+			    susfs_is_inode_sus_kstat(file_inode(fd_file))) {
+				ret = -ENOENT;
+			} else
+#endif
+			{
+				*path = fd_file->f_path;
+				path_get(&fd_file->f_path);
+				ret = 0;
+			}
 		}
 		spin_unlock(&files->file_lock);
 		put_files_struct(files);
