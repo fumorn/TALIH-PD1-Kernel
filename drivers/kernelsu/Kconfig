@@ -2,14 +2,123 @@ menu "KernelSU"
 
 config KSU
 	tristate "KernelSU function support"
-	depends on KPROBES && EXT4_FS
+	depends on !CPU_BIG_ENDIAN
+	depends on SECURITY_SELINUX
+	select SECCOMP
 	default y
 	help
 	  Enable kernel-level root privileges on Android System.
-	  Requires CONFIG_KPROBES for kernel hooking support.
-	  Requires CONFIG_EXT4_FS for `ext4_unregister_sysfs`.
-	  To compile as a module, choose M here: the
-	  module will be called kernelsu.
+
+config KSU_HACK_ARM64_BRANCH_LINK
+	bool "inline call-site hijacking (ARM64 bl insn)"
+	depends on KSU
+	depends on ARM64 && KALLSYMS
+	depends on !KSU_TAMPER_SYSCALL_TABLE
+	default y if KSU = m
+	default n
+	help
+	  Attempts to provide sucompat by scanning kernel text and overwriting caller's
+	  branch insn ('b' or 'bl') directly to our hooks, bypassing trampoline overhead
+	  and CFI fuckups. Inspired by ARM64 optprobes.
+	  Successful patching relies on symbol stability, so hooking success will
+	  vary across different compliers, optimization, tweaks and backports.
+	  When patching fails, it keeps syscall table hook for the target symbol.
+	  Verified on 3.10 ~ 7.1. Recommended for 4.19+.
+
+config KSU_TAMPER_SYSCALL_TABLE
+	bool "tamper sys_call_table for sucompat + sys_reboot"
+	depends on KSU
+	depends on (ARM || ARM64)
+	default n
+	help
+	  Use a high-performance syscall table hijacking method demonstrated on zx2c4's
+	  kernel-assisted-superuser. Replaces sys_reboot, sys_execve, sys_newfstatat,
+	  sys_faccessat, sys_newfstat_ret.
+	  As syscalls are called directly, it avoids indirect branch (blr) overhead and
+	  complies with Clang CFI.
+	  Verified on 3.0 ~ 7.1. Recommended for 3.0 ~ 4.14.
+
+config KSU_DISABLE_32BIT_HOOKS
+	bool "disable 32-bit symbol hooking"
+	depends on KSU
+	depends on 64BIT && COMPAT
+	depends on (KSU_TAMPER_SYSCALL_TABLE || KSU_HACK_ARM64_BRANCH_LINK)
+	default n
+	help
+	  Skips hooking 32-bit syscalls (compat_sys_call_table). Mostly useful for zygote64-only devices.
+	  Author assumes you know what you're doing, __builtin_assume(!!&user_brain).
+
+config KSU_LSM_SECURITY_HOOKS
+	bool "Use LSM security hooks"
+	depends on KSU
+	default y
+	help
+	  Disabling this is mostly useful for non-ARM64 with kernel > 6.8.
+	  Make sure to implement manual hooks on security/security.c.
+
+config KSU_FEATURE_ADBROOT
+	bool "KernelSU ADB Root feature"
+	depends on KSU
+	default y
+	help
+	  Build KernelSU's adb root feature.
+
+config KSU_HOSTSREDIRECT
+	bool "/system/etc/hosts redirection"
+	depends on KSU
+	depends on (ARM || ARM64)
+	default n
+	help
+	  Kernel-level sys_openat fd redirect targeting /system/etc/hosts to /data/adb/hosts.
+	  Allows hosts file modification without mounting hosts file directly, this is meant to
+	  be used with bindhosts mode 3. If /data/adb/hosts does NOT exist at boot, the syscall
+	  hook is automatically skipped. See like ZN-hostsredirect / APatch hosts file redirect.
+	  If unsure, say n.
+
+config KSU_ENABLE_FULL_UID_CHECKS
+	bool "perform full uid checks (reduced performance)"
+	depends on KSU
+	default n
+	help
+	  Validate every non-root UID against the allowlist. When disabled, only shell (2000)
+	  is checked. Recommended for permissive selinux / seccomp disabled scenarios.
+	  Enable for extended security; keep disabled for performance.
+
+config KSU_THRONE_TRACKER_ALWAYS_THREADED
+	bool "Always run throne tracker in a kthread"
+	depends on KSU
+	default n
+	help
+	  Enable this option to run throne tracker in a kthread for the first
+	  run, which happens at boot time / decryption stage. This can decrease
+	  boot time, but can cause crowning failure on some FDE/FBEv1 setups.
+	  If unsure, say n.
+
+config KSU_NOPRINTK
+	bool "disable ALL dmesg logging"
+	depends on KSU
+	depends on !KSU_DEBUG
+	default n
+	help
+	  Disable KernelSU dmesg output.
+
+config KSU_SHELL_HAS_SU_ALWAYS
+	bool "give shell su"
+	depends on KSU
+	default n
+	help
+	  Always allow shell (2000) for su. Can speedup sucompat gate as a side-effect.
+
+config KSU_MANUAL_HOOK
+	bool "Enable in-tree fs/kernel call sites for SUSFS inline hooks"
+	depends on KSU && KSU_SUSFS && KSU_SUSFS_INLINE_HOOK
+	default y
+	help
+	  Compiles the ksu_handle_* call sites that this kernel tree already
+	  carries in fs/exec.c, fs/stat.c, fs/open.c, fs/read_write.c,
+	  kernel/reboot.c and kernel/sys.c. Required when SUSFS inline hooks
+	  are the active backend, because that backend hands us
+	  struct filename pointers rather than raw user pointers.
 
 config KSU_DEBUG
 	bool "KernelSU debug mode"
@@ -18,12 +127,12 @@ config KSU_DEBUG
 	help
 	  Enable KernelSU debug mode.
 
-config KSU_MANUAL_SU
-    bool "Use manual su"
-    depends on KSU
-    default y
-    help
-      Use manual su and authorize the corresponding command line and application via prctl
+config KSU_HEURISTIC_IN_TREE_BUILD
+	bool "heuristic. do NOT touch"
+	depends on KSU
+	default y
+	help
+	  Note: if youre building out-of-tree, configure by editing ksu.c #defines instead.
 
 config KPM
     bool "Enable SukiSU KPM"
@@ -33,176 +142,127 @@ config KPM
       Enabling this option will activate the KPM feature of SukiSU.
       This option is suitable for scenarios where you need to force KPM to be enabled.
       but it may affect system stability.
+      KPM is only built on Linux 5.10 and newer. On older kernels this
+      option is ignored and all KPM code is compiled out.
     select KALLSYMS
     select KALLSYMS_ALL
 
-config KSU_DISABLE_MANAGER
-	bool "Disable KernelSU manager integration"
-	depends on KSU
-	default n
-	help
-	  Disable manager APK detection and manager-specific handling.
-	  Root will be used in place of manager-only functionality.
-
-config KSU_DISABLE_POLICY
-	bool "Disable KernelSU policy profiles"
-	depends on KSU
-	default n
-	help
-	  Disable per-app root/non-root profile customization.
-	  Escalation will always use the default full root profile, and
-	  non-root handling will follow the global umount policy only.
-
-config KSU_X86_PATCH_SYSCALL_DISPATCHER
-	bool "Dynamically patch x64's hardened syscall dispatcher to support syscall hooks"
-	depends on KSU && X86_64
-	default n
-	help
-	  Dynamically patch x64's hardened syscall dispatcher to support syscall hooks. This is a
-	  replacement for a kernel source code patch, and is useful for x86_64 LKM mode.
-
-config KSU_HOOK_BISECT
-	bool "BISECT: disable syscall hook chain (dispatcher + rc/read/fstat)"
-	depends on KSU
-	default n
-	help
-	  Temporary bisect switch: skip dispatcher install, hook manager
-	  (sys_enter tracepoint) and the ksud rc/read/fstat table patches.
-	  reboot kprobe (fd install) and ioctl stay, so the manager still
-	  detects the driver; su interception is disabled.
-
-config KSU_HOOK_NO_MANAGER
-	bool "BISECT: disable hook manager only (keep rc/read/fstat hooks)"
-	depends on KSU && !KSU_HOOK_BISECT
-	default n
-	help
-	  Keep the ksud boot rc injection (read/fstat table patches) but
-	  skip the dispatcher + sys_enter tracepoint + tp_marker machinery.
-	  ksud service starts at boot (post-fs-data, allowlist); execve
-	  escape and sucompat stay off.
+menu "KernelSU - SUSFS"
 
 config KSU_SUSFS
-	bool "SUSFS patches"
-	depends on KSU && THREAD_INFO_IN_TASK && 64BIT
+	bool "KernelSU addon - SUSFS"
+	depends on KSU = y
+	depends on ARM64
+	default n
 	help
 	  Patch and Enable SUSFS to kernel with KernelSU.
-	  On 4.14 the susfs backport has no core kprobe hooks, so it is
-	  paired with the manual hooks instead of replacing them.
+	  When enabled, KSU uses SUSFS's inline hooks (patched into the kernel
+	  source by the susfs4ksu kernel patch) instead of its own kprobes,
+	  syscall table tamper or ARM64 branch link hooks. The three KSU hook
+	  backends stay available for builds without SUSFS.
+	  Must be built in (=y): the kernel source calls back into KSU symbols.
 
-menu "KernelSU - SUSFS"
-    depends on KSU_SUSFS
+config KSU_SUSFS_INLINE_HOOK
+	bool "Use SUSFS inline hooks"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Use the inline hooks that the susfs4ksu kernel patch places in
+	  fs/exec.c, fs/namei.c, fs/stat.c, fs/read_write.c, kernel/reboot.c,
+	  kernel/sys.c and drivers/input/input.c. This is the only supported
+	  hook backend when SUSFS is enabled.
 
-comment "------------------------WARNING-------------------------------"
-comment "ReSukiSU will check EVERY hooks in kernel compile process"
-comment "If anything mismatch with simonpunk's patch, Kernel compile maybe FAILED!"
-comment "See simonpunk's original patch if you face any compile failed due to hook check"
-comment "Repo: https://gitlab.com/simonpunk/susfs4ksu"
-comment "--------------------------------------------------------------"
 config KSU_SUSFS_SUS_PATH
-    bool "Enable to hide suspicious path"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Allow hiding the user-defined path and all its sub-paths from various system calls.
-        - Use "add_sus_path_loop" instead of "add_sus_path" if the user-defined path is frequently modified.
-        - Use with caution, as it may cause performance loss and be vulnerable to side-channel attacks.
-          just disable this feature if it doesn't work for you or you don't need it at all.
-        - Effective only on zygote spawned user app process with uid >= 10000.
+	bool "Enable to hide suspicious path"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Allow hiding the user-defined path and all its sub-paths from various system calls.
+	  - Use "add_sus_path_loop" instead of "add_sus_path" if the user-defined path is frequently modified.
+	  - Use with cautious as it may cause performance loss and will be vulnerable to side channel attacks,
+	  	just disable this feature if it doesn't work for you or you don't need it at all.
+	  - Effective only on zygote/zygote_next spawned user app process that is marked with TIF_PROC_UMOUNTED.
 
 config KSU_SUSFS_SUS_MOUNT
-    bool "Enable to hide suspicious mounts"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Automatically assign fake mnt_id and fake mnt_group_id for mounts mounted by ksu process until /sdcard is decrypted, this is to evade from mnt_id/mnt_group_id gap detections.
-        - Allow hiding all sus mounts from /proc/self/[mounts|mountinfo|mountstat] for non-su processes.
+	bool "Enable to hide suspicious mounts"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Automatically assign fake mnt_id and fake mnt_group_id for mounts mounted by ksu process until
+	    /sdcard is  decrypted, this is to evade from mnt_id/mnt_group_id gap detections.
+	  - Allow hiding all sus mounts from /proc/self/[mounts|mountinfo|mountstat] for non-su processes.
+	  - Effective only on zygote/zygote_next spawned user app process that is marked with TIF_PROC_UMOUNTED.
 
 config KSU_SUSFS_SUS_KSTAT
-    bool "Enable to spoof suspicious kstat"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Allow spoofing the kstat of user-defined file/directory.
-        - Effective only on zygote spawned user app process with uid >= 10000.
+	bool "Enable to spoof suspicious kstat"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Allow spoofing the kstat of user-defined file/directory.
+	  - Effective on all processes with (uid % 100000) >= 10000.
 
 config KSU_SUSFS_SPOOF_UNAME
-    bool "Enable to spoof uname"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Allow spoofing the string returned by uname syscall to user-defined string.
-        - Effective on all processes.
+	bool "Enable to spoof uname"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Allow spoofing the string returned by uname syscall to user-defined string.
+	  - Effective on all processes.
 
 config KSU_SUSFS_ENABLE_LOG
-    bool "Enable logging susfs log to kernel"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Allow logging susfs log to kernel, uncheck it to completely disable all susfs log.
+	bool "Enable logging susfs log to kernel"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Allow logging susfs log to kernel, uncheck it to completely disable all susfs log.
 
 config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
-    bool "Enable to automatically hide ksu and susfs symbols from /proc/kallsyms"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Automatically hide ksu and susfs symbols from '/proc/kallsyms'.
-        - Effective on all processes.
+	bool "Enable to automatically hide ksu and susfs symbols from /proc/kallsyms"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Automatically hide ksu and susfs symbols from '/proc/kallsyms'.
+	  - Effective on all processes.
 
 config KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
-    bool "Enable to spoof /proc/bootconfig (gki) or /proc/cmdline (non-gki)"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Spoof the output of /proc/bootconfig (gki) or /proc/cmdline (non-gki) with a user-defined file.
-        - Effective on all processes.
+	bool "Enable to spoof /proc/bootconfig (gki) or /proc/cmdline (non-gki)"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Spoof the output of /proc/bootconfig (gki) or /proc/cmdline (non-gki) with a user-defined file.
+	  - Effective on all processes.
 
 config KSU_SUSFS_OPEN_REDIRECT
-    bool "Enable to redirect a path to be opened with another path (experimental)"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Allow redirecting a target path to be opened with another user-defined path.
-        - Please be reminded that process with open access to the target and redirected path can be detected.
-        - Effective only on processes with uid < 2000.
+	bool "Enable to redirect a path to be opened with another path"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Allow redirecting a target path to be opened with another user-defined path.
+	  - Both target path and redirected path must be existed before they can be added to the kernel.
+	  - Users have to take care of the selinux permission of both target path and redirected path by themselves.
+	  - OPEN_REDIRECT does not bypass some detections by default, but users can work with SUS_KSTAT to bypass them.
+	  - Effective only on processes with pre-defined uid scheme.
 
 config KSU_SUSFS_SUS_MAP
-    bool "Enable hiding some mmapped real files from different proc maps interfaces"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Allow hiding mmapped real files from /proc/<pid>/[maps|smaps|smaps_rollup|map_files|mem|pagemap]
-        - It does NOT support hiding anon memory.
-        - It does NOT hide any inline hooks or PLT hooks caused by the injected library itself.
-        - It may not be able to evade detections by apps that implement a good injection detection.
-        - Effective only on zygote spawned umounted user app process >= 10000.
+	bool "Enable to hide some mmapped real file from different proc maps interfaces"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Allow hiding mmapped real file from /proc/<pid>/[maps|smaps|smaps_rollup|map_files|mem|pagemap]
+	  - It does NOT support hiding for anon memory.
+	  - It does NOT hide any inline hooks or plt hooks cause by the injected library itself.
+	  - It may not be able to evade detections by apps that implement a good injection detection.
+	  - Effective only on zygote/zygote_next spawned user app process that is marked with TIF_PROC_UMOUNTED
+	    and with (uid % 100000) >= 10000.
 
+config KSU_SUSFS_PRIORITY_UID_FILTER
+	bool "Enable to allow adding user-defined uids that will be hidden from getpriority/setpriority/ioprio_get/ioprio_set syscall"
+	depends on KSU_SUSFS
+	default y
+	help
+	  - Allow hiding user-defined uids from syscalls like getpriority/setpriority/ioprio_get/ioprio_set.
+	  - Effective on all processes with uid >= 10000.
 
 endmenu
 
-config KSU_SUSFS_TRY_UMOUNT
-    bool "Enable to try umount for ksu"
-    depends on KSU_SUSFS
-    default y
-    help
-        - Allow umounting user-defined paths for zygote spawned user app processes (uid >= 10000).
-        - Also provides umount for current mount namespace and zygote isolated services.
-
-config KSU_SUSFS_SUS_SU
-    bool "Enable to hide the su path via sus_path hooks"
-    depends on KSU_SUSFS
-    depends on KSU_SUSFS_SUS_PATH
-    default y
-    help
-        - Marks su binaries (/system/bin/su etc.) with INODE_STATE_SUS_PATH so
-          zygote spawned user app processes cannot see or access them.
-        - Non-kprobe implementation for 4.14: direct inode marking.
-
-config KSU_SUSFS_SUS_SDCARD_MONITOR
-    bool "Enable sdcard monitor to auto hide the Android data dir"
-    depends on KSU_SUSFS
-    depends on KSU_SUSFS_SUS_PATH
-    default y
-    help
-        - Watches /data/media/0 with fsnotify; when the Android directory is
-          created, refreshes sus_path rules so apps cannot see it.
 endmenu

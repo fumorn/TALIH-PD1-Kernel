@@ -1,241 +1,328 @@
+#ifdef CONFIG_KSU_FEATURE_ADBROOT
 
-#include <asm/ptrace.h>
-#include <linux/namei.h>
-#include <linux/path.h>
-#include <linux/printk.h>
-#include <linux/types.h>
-#include <linux/string.h>
-#include <linux/uaccess.h>
-#include <linux/ptrace.h>
-#include <linux/static_key.h>
-#include <linux/slab.h>
+static bool ksu_adb_root __read_mostly = false;
 
-#include "adb_root.h"
-#include "arch.h"
-#include "policy/feature.h"
-#include "selinux/selinux.h"
-
-#include "klog.h" // IWYU pragma: keep
-
-DEFINE_STATIC_KEY_FALSE(ksu_adb_root);
-
-static long is_exec_adbd(const char __user *filename_user)
+static inline long is_exec_adbd(const char __user **filename_user)
 {
-    static const char kAdbd[] = "/adbd";
-    static const size_t kAdbdLen = sizeof(kAdbd) - 1;
-    // should be bigger than `/apex/com.android.adbd/bin/adbd`
-    char buf[40];
-    char __user *fn;
-    long ret;
-    fn = (char __user *)untagged_addr((unsigned long)filename_user);
-    memset(buf, 0, sizeof(buf));
+	// should be bigger than `/apex/com.android.adbd/bin/adbd`
+	char buf[40] = { 0 };
+	size_t copysize = sizeof("/apex/com.android.adbd/bin/adbd");
 
-    ret = strncpy_from_user(buf, fn, sizeof(buf));
-    if (ret < 0) {
-        pr_warn("Access filename when adb_root_handle_execve failed: %ld\n", ret);
-        return ret;
-    }
+	if (!!copy_from_user(buf, *filename_user, copysize))
+		return 0;
 
-    // strncpy_from_user may copy `sizeof(buf)` bytes
-    if (ret < kAdbdLen || ret >= sizeof(buf) || memcmp(buf + ret - kAdbdLen, kAdbd, kAdbdLen + 1) != 0) {
-        return 0;
-    }
+	if (!!endswith(buf, "/adbd"))
+		return 0;
 
-    return 1;
+	pr_info("%s: adbd: %s \n", __func__, buf);
+
+	return 1;
 }
 
 static long is_libadbroot_ok()
 {
-    static const char kLibAdbRoot[] = "/data/adb/ksu/lib/libadbroot.so";
-    struct path path;
-    long ret = kern_path(kLibAdbRoot, 0, &path);
-    if (ret < 0) {
-        if (ret == -ENOENT) {
-            pr_err("libadbroot.so not exists, skip adb root. Please run `ksud install`\n");
-            ret = 0;
-        } else {
-            pr_err("access libadbroot.so failed: %ld, skip adb root\n", ret);
-        }
-        return ret;
-    } else {
-        ret = 1;
-    }
-    path_put(&path);
-    return ret;
+	static const char kLibAdbRoot[] = "/data/adb/ksu/lib/libadbroot.so";
+	struct path path;
+	long ret = kern_path(kLibAdbRoot, 0, &path);
+	if (ret < 0) {
+		if (ret == -ENOENT) {
+			pr_err("libadbroot.so not exists, skip adb root. Please run `ksud install`\n");
+			ret = 0;
+		} else {
+			pr_err("access libadbroot.so failed: %ld, skip adb root\n", ret);
+		}
+		return ret;
+	} else {
+		ret = 1;
+	}
+	path_put(&path);
+	return ret;
 }
 
-static long setup_ld_preload(struct pt_regs *regs, unsigned long *envp_p)
+// NOTE: envp is (void ***), void * const char __user * const char __user *
+static long setup_ld_preload(void ***envp_arg)
 {
-    static const char kLdPreload[] = "LD_PRELOAD=/data/adb/ksu/lib/libadbroot.so";
-    static const char kLdLibraryPath[] = "LD_LIBRARY_PATH=/data/adb/ksu/lib";
-    static const size_t kReadEnvBatch = 16;
-    static const size_t kPtrSize = sizeof(unsigned long);
-#if defined(__aarch64__) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
-    /* 4.14 direct table-patch mode: the hook builds a minimal pt_regs on
-     * the stack whose sp field is 0, so user_stack_pointer(regs) would
-     * point at address 0 and copy_to_user() would write into kernel
-     * space. Use the current task's real user stack pointer instead. */
-    unsigned long stackp = current_user_stack_pointer();
-#else
-    unsigned long stackp = user_stack_pointer(regs);
+	constexpr char kLdPreload[] = "LD_PRELOAD=/data/adb/ksu/lib/libadbroot.so";
+	constexpr char kLdLibraryPath[] = "LD_LIBRARY_PATH=/data/adb/ksu/lib";
+
+	if (!envp_arg || !*envp_arg)
+		return -EINVAL;
+
+	char __user **envp = (char __user **)untagged_addr(*(void ***)envp_arg);
+
+	// we do it this way so compiler can assert and fold at compile time.
+	size_t kPtrSize = sizeof(uintptr_t);
+#ifdef CONFIG_COMPAT
+	if (is_compat_task())
+		kPtrSize = sizeof(uint32_t);
 #endif
-    unsigned long envp, ld_preload_p, ld_library_path_p;
-    unsigned long *tmp_env_p = NULL, *tmp_env_p2 = NULL;
-    size_t env_count = 0, total_size;
-    long ret;
 
-    envp = (char __user **)untagged_addr((unsigned long)*envp_p);
+	// lets do this like gtk. we have the ***envp
+	size_t env_count = 0;
+	uintptr_t val = 0;
 
-    ld_preload_p = stackp = ALIGN_DOWN(stackp - sizeof(kLdPreload), 8);
-    ret = copy_to_user(ld_preload_p, kLdPreload, sizeof(kLdPreload));
-    if (ret != 0) {
-        pr_warn("write ld_preload when adb_root_handle_execve failed: %ld\n", ret);
-        return -EFAULT;
-    }
+envp_count_loop:
+	if (kPtrSize == sizeof(uint32_t)) {
+		uint32_t v32;
+		uint32_t __user *array = (uint32_t __user *)envp;
+		if (get_user(v32, &array[env_count] ))
+			return -EFAULT;
+		val = v32;
+	}
 
-    ld_library_path_p = stackp = ALIGN_DOWN(stackp - sizeof(kLdLibraryPath), 8);
-    ret = copy_to_user(ld_library_path_p, kLdLibraryPath, sizeof(kLdLibraryPath));
-    if (ret != 0) {
-        pr_warn("write ld_library_path when adb_root_handle_execve failed: %ld\n", ret);
-        return -EFAULT;
-    }
+	if (kPtrSize == sizeof(uint64_t)) {
+		uint64_t v64;
+		uint64_t __user *array = (uint64_t __user *)envp;
+		if (get_user(v64, &array[env_count]))
+			return -EFAULT;
+		val = v64;
+	}
 
-    for (;;) {
-        tmp_env_p2 = krealloc(tmp_env_p, (env_count + kReadEnvBatch + 2) * kPtrSize, GFP_KERNEL);
-        if (tmp_env_p2 == NULL) {
-            pr_err("alloc tmp env failed\n");
-            ret = -ENOMEM;
-            goto out_release_env_p;
-        }
-        tmp_env_p = tmp_env_p2;
-        ret = copy_from_user(&tmp_env_p[env_count], envp + env_count * kPtrSize, kReadEnvBatch * kPtrSize);
-        if (ret < 0) {
-            pr_warn("Access envp when adb_root_handle_execve failed: %ld\n", ret);
-            ret = -EFAULT;
-            goto out_release_env_p;
-        }
-        size_t read_count = kReadEnvBatch * kPtrSize - ret;
-        size_t max_new_env_count = read_count / kPtrSize, new_env_count = 0;
-        bool meet_zero = false;
-        for (; new_env_count < max_new_env_count; new_env_count++) {
-            if (!tmp_env_p[new_env_count + env_count]) {
-                meet_zero = true;
-                break;
-            }
-        }
-        if (!meet_zero) {
-            if (read_count % kPtrSize != 0) {
-                pr_err("unaligned envp array!\n");
-                ret = -EFAULT;
-                goto out_release_env_p;
-            } else if (ret != 0) {
-                pr_err("truncated envp array!\n");
-                ret = -EFAULT;
-                goto out_release_env_p;
-            }
-        }
-        env_count += new_env_count;
-        if (meet_zero)
-            break;
-    }
+	if (!val)
+		goto envp_count_done;
 
-    // We should have allocated enough memory
-    // TODO: handle existing LD_PRELOAD
-    tmp_env_p[env_count++] = ld_preload_p;
-    tmp_env_p[env_count++] = ld_library_path_p;
-    tmp_env_p[env_count++] = 0;
-    total_size = env_count * kPtrSize;
+	env_count = env_count + 1;
 
-    stackp -= total_size;
-    ret = copy_to_user(stackp, tmp_env_p, total_size);
-    if (ret != 0) {
-        pr_err("copy new env failed: %ld\n", ret);
-        ret = -EFAULT;
-        goto out_release_env_p;
-    }
+	// thats just too much.
+	if (env_count > 64)
+		return -E2BIG;
 
-    *envp_p = stackp;
-    ret = 0;
+	goto envp_count_loop;
 
-out_release_env_p:
-    if (tmp_env_p) {
-        kfree(tmp_env_p);
-    }
+envp_count_done:
+	pr_info("%s: envp_count: %u \n", __func__, env_count);
 
-    return ret;
+	// null env, we dont care
+	if (!env_count)
+		return -EINVAL;
+
+	// this is freed once adb exits/gets replaced (sys_exit / execve->bprm), one page is no big deal, we leave it mapped
+	uintptr_t mmap_page = vm_mmap(NULL, 0, PAGE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, 0);
+	if (IS_ERR_VALUE(mmap_page))
+		return -ENOMEM;
+
+	pr_info("%s: vm_mmap: 0x%lx page to userspace \n", __func__, mmap_page);
+
+	/**
+	 *  PLAN:
+	 * 	on 0, we put kLdPreload
+	 *	offset kLdLibraryPath at +64 bytes
+	 *	offset new envp at +128 bytes
+	 */
+	static_assert(sizeof(kLdPreload) < 64);
+	static_assert((sizeof(kLdPreload) + sizeof(kLdLibraryPath)) < 128);
+
+	void __user *kLdPreload_p = (void __user *)mmap_page;
+	void __user *kLdLibraryPath_p = (void __user *)(mmap_page + 64);
+	void __user *envp_array_p = (void __user *)(mmap_page + 128);
+
+	if (!!copy_to_user(kLdPreload_p, kLdPreload, sizeof(kLdPreload)))
+		return -EFAULT;
+
+	if (!!copy_to_user(kLdLibraryPath_p, kLdLibraryPath, sizeof(kLdLibraryPath)))
+		return -EFAULT;
+
+	// prepare uintptr_t array for new char **envp
+	// 2 entries plus a NULL
+	size_t total_ptrs = env_count + 2 + 1;
+	size_t array_bytes = total_ptrs * kPtrSize;
+
+	// well, it will overflow.
+	if (128 + array_bytes > PAGE_SIZE)
+		return -E2BIG;
+
+	void *buf __offstack_flags(array_bytes, GFP_KERNEL | __GFP_ZERO);
+	if (!buf)
+		return -ENOMEM;
+
+	// copy original envp array addresses
+	if (copy_from_user(buf, envp, env_count * kPtrSize))
+		return -EFAULT;
+
+	// 32-on-64 assumes LE.
+	if (kPtrSize == sizeof(uint32_t)) {
+		uint32_t *array = (uint32_t *)buf;
+		array[env_count + 0] = *(uint32_t *)&kLdPreload_p;
+		array[env_count + 1] = *(uint32_t *)&kLdLibraryPath_p;
+		array[env_count + 2] = 0x0;
+	}
+	if (kPtrSize == sizeof(uint64_t)) {
+		uint64_t *array = (uint64_t *)buf;
+		array[env_count + 0] = *(uint64_t *)&kLdPreload_p;
+		array[env_count + 1] = *(uint64_t *)&kLdLibraryPath_p;
+		array[env_count + 2] = 0x0;
+	}
+
+	// blast new envp array to userspace
+	if (!!copy_to_user(envp_array_p, buf, array_bytes))
+		return -EFAULT;
+
+	*(void ***)envp_arg = (void **)envp_array_p;
+	pr_info("%s: new envp array blasted to userspace\n", __func__);
+	return 0;	
 }
 
-static long do_ksu_adb_root_handle_execve(const char __user *filename_user, struct pt_regs *regs, unsigned long *envp_p)
+static noinline void do_ksu_adb_root_execve(void **restrict filename_kernel, const char __user **filename_user, void ***restrict envp_in)
 {
-    if (likely(is_exec_adbd(filename_user) != 1)) {
-        return 0;
-    }
+	if (likely(ksu_is_seccomp_enabled()))
+		return;
 
-    if (unlikely(is_libadbroot_ok() != 1)) {
-        return 0;
-    }
+	uid_t uid = current_euid().val;
+	if (uid != 0 && uid != 2000)
+        	return;
 
-    long ret = setup_ld_preload(regs, envp_p);
-    if (ret) {
-        return ret;
-    }
+	if (!envp_in)
+		return;
 
-    pr_info("escape to root for adb\n");
-    escape_to_root_for_adb_root();
-    return 0;
+	if (filename_kernel) {
+		if (!*(void **)filename_kernel) // filename is char **
+			return;
+
+		if (!!endswith(*(char **)filename_kernel, "/adbd"))
+			return;
+	} else {
+#ifdef CONFIG_KSU_SUSFS
+		if (!filename_user)
+			return;
+#endif
+		if (!is_exec_adbd(filename_user))
+			return;
+	}
+
+	if (!is_libadbroot_ok())
+		return;
+
+	if (setup_ld_preload(envp_in))
+		return; 
+
+	pr_info("escape to root for adb\n");
+	escape_to_root_for_adb_root();
+	escape_with_root_profile(); // why is this needed?
+	return;
 }
 
-long ksu_adb_root_handle_execve(struct pt_regs *regs)
+#ifdef KSU_CAN_USE_JUMP_LABEL // see kernel_compat.h
+DEFINE_STATIC_KEY_FALSE(ksu_adb_root_key);
+static inline void ksu_adb_root_execve(void **restrict filename_kernel, const char __user **filename_user, void ***restrict envp_in)
 {
-    if (static_branch_unlikely(&ksu_adb_root)) {
-        return do_ksu_adb_root_handle_execve((const char __user *)PT_REGS_PARM1(regs), regs,
-                                             (unsigned long *)&PT_REGS_PARM3(regs));
-    }
-    return 0;
+	if (static_branch_unlikely(&ksu_adb_root_key))
+		do_ksu_adb_root_execve(filename_kernel, filename_user, envp_in);
+}
+static inline void ksu_adb_root_branch_enable() { static_branch_enable(&ksu_adb_root_key); smp_mb(); }
+static inline void ksu_adb_root_branch_disable() { static_branch_disable(&ksu_adb_root_key); smp_mb(); }
+#else /* ! KSU_CAN_USE_JUMP_LABEL */
+static inline void ksu_adb_root_execve(void **restrict filename_kernel, const char __user **filename_user, void ***restrict envp_in)
+{
+	if (unlikely(ksu_adb_root))
+		do_ksu_adb_root_execve(filename_kernel, filename_user, envp_in);
+}
+static inline void ksu_adb_root_branch_enable() { } // no-op
+static inline void ksu_adb_root_branch_disable() { } // no-op
+#endif // KSU_CAN_USE_JUMP_LABEL
+
+#ifdef CONFIG_KSU_SUSFS
+
+/*
+ * Compatibility shims for downstream/older engine copies that still call the
+ * pre-sync split helpers. Upstream folded both into ksu_adb_root_execve();
+ * keep the old names so such sources link against this adb_root.c.
+ */
+static inline __maybe_unused void ksu_adb_root_execve_user(void *restrict filename, void *restrict envp_in)
+{
+	ksu_adb_root_execve(nullptr, (const char __user **)filename, (void ***)envp_in);
 }
 
-long ksu_adb_root_handle_execveat(struct pt_regs *regs)
+static inline __maybe_unused void ksu_adb_root_execve_kernel(void *restrict filename, void *restrict envp_in)
 {
-    if (static_branch_unlikely(&ksu_adb_root)) {
-        return do_ksu_adb_root_handle_execve((const char __user *)PT_REGS_PARM2(regs), regs,
-                                             (unsigned long *)&PT_REGS_SYSCALL_PARM4(regs));
-    }
-    return 0;
+	struct user_arg_ptr *k_envp = (struct user_arg_ptr *)envp_in;
+
+	if (!k_envp)
+		return;
+
+	ksu_adb_root_execve((void **)filename, nullptr, (void ***)&k_envp->ptr);
 }
+
+/*
+ * Entry point for the SUSFS fs/exec.c inline hook. At this point we still
+ * have a kernel struct filename (filename->name) and the raw envp array
+ * pointer, so we only need to replace envp, not the filename.
+ */
+long ksu_adb_root_handle_execveat(const char *filename, void ***envp_user_ptr)
+{
+#ifdef KSU_CAN_USE_JUMP_LABEL
+	if (!static_branch_unlikely(&ksu_adb_root_key))
+		return 0;
+#else
+	if (unlikely(!ksu_adb_root))
+		return 0;
+#endif
+
+	if (!filename || !envp_user_ptr)
+		return 0;
+
+	// only /apex/com.android.adbd/bin/adbd (and its apex variants)
+	if (!susfs_starts_with(filename, "/apex/") || !susfs_ends_with(filename, "/adbd"))
+		return 0;
+
+	pr_info("%s: adbd: %s \n", __func__, filename);
+
+	if (unlikely(!is_libadbroot_ok()))
+		return 0;
+
+	if (setup_ld_preload(envp_user_ptr))
+		return -EINVAL;
+
+	pr_info("escape to root for adb\n");
+	escape_to_root_for_adb_root();
+	if (escape_with_root_profile())
+		pr_err("escape_with_root_profile() failed\n");
+	return 0;
+}
+#endif // CONFIG_KSU_SUSFS
 
 static int kernel_adb_root_feature_get(u64 *value)
 {
-    *value = static_key_enabled(&ksu_adb_root) ? 1 : 0;
-    return 0;
+	*value = ksu_adb_root ? 1 : 0;
+	return 0;
 }
 
 static int kernel_adb_root_feature_set(u64 value)
 {
-    bool enable = value != 0;
-    if (enable) {
-        static_key_enable(&ksu_adb_root.key);
-    } else {
-        static_key_disable(&ksu_adb_root.key);
-    }
-    pr_info("adb_root: set to %d\n", enable);
-    return 0;
+	bool enable = value != 0;
+
+	// prevent double enable / double disable
+	// as old api does ref inc / dec, its a 'lil risky
+	if (enable == ksu_adb_root)
+		return 0;
+
+	if (enable) {
+		ksu_adb_root = true;
+		ksu_adb_root_branch_enable();
+	} else {
+		ksu_adb_root = false;
+		ksu_adb_root_branch_disable();
+	}
+	pr_info("adb_root: set to %d\n", enable);
+	return 0;
 }
 
 static const struct ksu_feature_handler ksu_adb_root_handler = {
-    .feature_id = KSU_FEATURE_ADB_ROOT,
-    .name = "adb_root",
-    .get_handler = kernel_adb_root_feature_get,
-    .set_handler = kernel_adb_root_feature_set,
+	.feature_id = KSU_FEATURE_ADB_ROOT,
+	.name = "adb_root",
+	.get_handler = kernel_adb_root_feature_get,
+	.set_handler = kernel_adb_root_feature_set,
 };
 
 void __init ksu_adb_root_init(void)
 {
-    if (ksu_register_feature_handler(&ksu_adb_root_handler)) {
-        pr_err("Failed to register adb_root feature handler\n");
-    }
+	if (ksu_register_feature_handler(&ksu_adb_root_handler)) {
+		pr_err("Failed to register adb_root feature handler\n");
+	}
 }
 
 void __exit ksu_adb_root_exit(void)
 {
-    ksu_unregister_feature_handler(KSU_FEATURE_ADB_ROOT);
+	ksu_unregister_feature_handler(KSU_FEATURE_ADB_ROOT);
 }
+
+#endif // CONFIG_KSU_FEATURE_ADBROOT

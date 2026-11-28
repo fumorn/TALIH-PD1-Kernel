@@ -1651,3 +1651,70 @@ static void susfs_run_extra_works(struct work_struct *work) {
 	susfs_run_sus_path_loop();
 #endif
 }
+
+/* ------------------------------------------------------------------
+ * SukiSU Nova compatibility layer.
+ *
+ * Nova's hook code (hook/setuid_hook.c, selinux/sepolicy.c,
+ * manager/pkg_observer.c) expects the newer susfs umount/type-state
+ * API. The 4.14 backport has no umount state machine and no
+ * per-type avd bitmap, so these entry points only mirror what the
+ * 4.14 hiding model actually implements: the per-task
+ * TASK_STRUCT_NON_ROOT_USER_APP_PROC flag that all sus_path lookups
+ * in fs/namei.c, fs/dcache.c and fs/exec.c already consult.
+ * ------------------------------------------------------------------ */
+
+void susfs_set_current_proc_no_su(void)
+{
+	current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+}
+EXPORT_SYMBOL(susfs_set_current_proc_no_su);
+
+void susfs_set_current_proc_umounted(void)
+{
+	current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+}
+EXPORT_SYMBOL(susfs_set_current_proc_umounted);
+
+void susfs_set_current_proc_umounted_for_zygote_next(void)
+{
+	current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+}
+EXPORT_SYMBOL(susfs_set_current_proc_umounted_for_zygote_next);
+
+bool susfs_is_current_proc_umounted(void)
+{
+	return !!(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC);
+}
+EXPORT_SYMBOL(susfs_is_current_proc_umounted);
+
+bool susfs_is_current_proc_umounted_app(void)
+{
+	return !!(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC);
+}
+EXPORT_SYMBOL(susfs_is_current_proc_umounted_app);
+
+/* No per-type tracking in the 4.14 backport; sepolicy patching still
+ * works, only the type-indexed AVC-log bitmap is unavailable. */
+int susfs_add_sus_type(const char *secctx, u32 type_value)
+{
+	SUSFS_LOGI("susfs_add_sus_type(%s, %u): not tracked on 4.14\n",
+		   secctx ? secctx : "(null)", type_value);
+	return 0;
+}
+EXPORT_SYMBOL(susfs_add_sus_type);
+
+int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type,
+				      u32 orig_avd_allowed)
+{
+	return 0;
+}
+EXPORT_SYMBOL(susfs_add_sus_avd_allowed_by_type);
+
+/* Nova calls this after packages.list changes to rebuild a per-uid
+ * sus_path bitmap. The 4.14 model hides per inode, so there is
+ * nothing to rebuild. */
+void susfs_parse_sus_path_app_strings(void)
+{
+}
+EXPORT_SYMBOL(susfs_parse_sus_path_app_strings);
