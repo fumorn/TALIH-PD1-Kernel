@@ -36,7 +36,7 @@ bool susfs_is_log_enabled __read_mostly = true;
 /* sus_path */
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 static DEFINE_HASHTABLE(SUS_PATH_HLIST, 10);
-static int susfs_update_sus_path_inode(char *target_pathname) {
+static int susfs_update_sus_path_inode(char *target_pathname, unsigned long *out_ino) {
 	struct path p;
 	struct inode *inode = NULL;
 	const char *dev_type;
@@ -75,6 +75,13 @@ static int susfs_update_sus_path_inode(char *target_pathname) {
 		set_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags);
 		spin_unlock(&inode->i_lock);
 	}
+
+	/* The caller needs the ino the kernel actually resolved; userspace no
+	 * longer supplies one (see the comment on struct st_susfs_sus_path).
+	 */
+	if (out_ino)
+		*out_ino = inode->i_ino;
+
 	path_put(&p);
 	return 0;
 }
@@ -108,14 +115,18 @@ int susfs_add_sus_path(struct st_susfs_sus_path* __user user_info) {
 		return 1;
 	}
 
-	new_entry->target_ino = info.target_ino;
 	strncpy(new_entry->target_pathname, info.target_pathname, SUSFS_MAX_LEN_PATHNAME-1);
-	if (susfs_update_sus_path_inode(new_entry->target_pathname)) {
+	new_entry->target_pathname[SUSFS_MAX_LEN_PATHNAME - 1] = '\0';
+
+	/* Resolve first: it flags the inode and tells us its ino. */
+	if (susfs_update_sus_path_inode(new_entry->target_pathname,
+					&new_entry->target_ino)) {
 		kfree(new_entry);
 		return 1;
 	}
+
 	spin_lock(&susfs_spin_lock);
-	hash_add(SUS_PATH_HLIST, &new_entry->node, info.target_ino);
+	hash_add(SUS_PATH_HLIST, &new_entry->node, new_entry->target_ino);
 	if (update_hlist) {
 		SUSFS_LOGI("target_ino: '%lu', target_pathname: '%s' is successfully updated to SUS_PATH_HLIST\n",
 				new_entry->target_ino, new_entry->target_pathname);	
@@ -767,7 +778,8 @@ int susfs_spoof_cmdline_or_bootconfig(struct seq_file *m) {
 /* open_redirect */
 #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
 static DEFINE_HASHTABLE(OPEN_REDIRECT_HLIST, 10);
-static int susfs_update_open_redirect_inode(struct st_susfs_open_redirect_hlist *new_entry) {
+static int susfs_update_open_redirect_inode(struct st_susfs_open_redirect_hlist *new_entry,
+					    unsigned long *out_ino) {
 	struct path path_target;
 	struct inode *inode_target;
 	int err = 0;
@@ -790,6 +802,10 @@ static int susfs_update_open_redirect_inode(struct st_susfs_open_redirect_hlist 
 		set_bit(AS_FLAGS_OPEN_REDIRECT, &inode_target->i_mapping->flags);
 		spin_unlock(&inode_target->i_lock);
 	}
+
+	/* Resolved here rather than taken from userspace; see the struct. */
+	if (out_ino)
+		*out_ino = inode_target->i_ino;
 
 out_path_put_target:
 	path_put(&path_target);
@@ -825,17 +841,18 @@ int susfs_add_open_redirect(struct st_susfs_open_redirect* __user user_info) {
 		return 1;
 	}
 
-	new_entry->target_ino = info.target_ino;
 	strncpy(new_entry->target_pathname, info.target_pathname, SUSFS_MAX_LEN_PATHNAME-1);
+	new_entry->target_pathname[SUSFS_MAX_LEN_PATHNAME - 1] = '\0';
 	strncpy(new_entry->redirected_pathname, info.redirected_pathname, SUSFS_MAX_LEN_PATHNAME-1);
-	if (susfs_update_open_redirect_inode(new_entry)) {
+	new_entry->redirected_pathname[SUSFS_MAX_LEN_PATHNAME - 1] = '\0';
+	if (susfs_update_open_redirect_inode(new_entry, &new_entry->target_ino)) {
 		SUSFS_LOGE("failed adding path '%s' to OPEN_REDIRECT_HLIST\n", new_entry->target_pathname);
 		kfree(new_entry);
 		return 1;
 	}
 
 	spin_lock(&susfs_spin_lock);
-	hash_add(OPEN_REDIRECT_HLIST, &new_entry->node, info.target_ino);
+	hash_add(OPEN_REDIRECT_HLIST, &new_entry->node, new_entry->target_ino);
 	if (update_hlist) {
 		SUSFS_LOGI("target_ino: '%lu', target_pathname: '%s', redirected_pathname: '%s', is successfully updated to OPEN_REDIRECT_HLIST\n",
 				new_entry->target_ino, new_entry->target_pathname, new_entry->redirected_pathname);	
@@ -1039,7 +1056,7 @@ static void susfs_run_sus_path_loop(void) {
 
 	mutex_lock(&susfs_mutex_lock_sus_path);
 	list_for_each_entry(cursor, &LH_SUS_PATH_LOOP, list) {
-		susfs_update_sus_path_inode(cursor->target_pathname);
+		susfs_update_sus_path_inode(cursor->target_pathname, NULL);
 	}
 	mutex_unlock(&susfs_mutex_lock_sus_path);
 }

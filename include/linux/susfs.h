@@ -44,8 +44,14 @@
 /**********/
 /* sus_path */
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+/*
+ * Userspace layout. Matches v2.4.0, which dropped target_ino: the kernel
+ * resolves the path itself in susfs_update_sus_path_inode() and stores the
+ * inode it finds. Keeping an inbound target_ino shifted every field by 8
+ * bytes for callers built against v2.4.0, so a path arrived here with its
+ * first 8 characters already eaten (/system/etc arrived as "etc").
+ */
 struct st_susfs_sus_path {
-	unsigned long                    target_ino;
 	char                             target_pathname[SUSFS_MAX_LEN_PATHNAME];
 	int                              err;
 };
@@ -73,8 +79,17 @@ struct st_susfs_sus_mount_list {
 
 /* sus_kstat */
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+/*
+ * Userspace layout, byte-for-byte identical to v2.4.0.
+ *
+ * The timestamp fields interleave tv_sec with tv_nsec, and blocks precedes
+ * blksize. The older layout here grouped all three tv_sec first and then all
+ * three tv_nsec, which silently misread every field after spoofed_size for
+ * callers built against v2.4.0. It happened to look correct for ino/dev/size
+ * because those come before the divergence.
+ */
 struct st_susfs_sus_kstat {
-	int                     is_statically;
+	bool                    is_statically;
 	unsigned long           target_ino; // the ino after bind mounted or overlayed
 	char                    target_pathname[SUSFS_MAX_LEN_PATHNAME];
 	unsigned long           spoofed_ino;
@@ -82,13 +97,14 @@ struct st_susfs_sus_kstat {
 	unsigned int            spoofed_nlink;
 	long long               spoofed_size;
 	long                    spoofed_atime_tv_sec;
+	unsigned long           spoofed_atime_tv_nsec;
 	long                    spoofed_mtime_tv_sec;
+	unsigned long           spoofed_mtime_tv_nsec;
 	long                    spoofed_ctime_tv_sec;
-	long                    spoofed_atime_tv_nsec;
-	long                    spoofed_mtime_tv_nsec;
-	long                    spoofed_ctime_tv_nsec;
-	unsigned long           spoofed_blksize;
-	unsigned long long      spoofed_blocks;
+	unsigned long           spoofed_ctime_tv_nsec;
+	long long               spoofed_blocks;
+	long                    spoofed_blksize;
+	int                     flags;
 	int                     err;
 };
 
@@ -123,10 +139,17 @@ struct st_susfs_uname {
 
 /* open_redirect */
 #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+/*
+ * Userspace layout, matching v2.4.0. v2.4.0 replaced the inbound target_ino
+ * with a uid_scheme selector and lets the kernel resolve the inode; sending
+ * target_ino first shifted every later field by 8 bytes for callers built
+ * against v2.4.0. uid_scheme is accepted and ignored: this port always
+ * applies the redirect to every non-root app uid.
+ */
 struct st_susfs_open_redirect {
-	unsigned long                    target_ino;
 	char                             target_pathname[SUSFS_MAX_LEN_PATHNAME];
 	char                             redirected_pathname[SUSFS_MAX_LEN_PATHNAME];
+	int                              uid_scheme;
 	int                              err;
 };
 
