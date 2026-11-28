@@ -280,7 +280,7 @@ void susfs_set_current_proc_umounted_for_zygote_next(void);
 int susfs_add_sus_type(const char *secctx, u32 type_value);
 int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type, u32 orig_avd_allowed);
 bool susfs_is_sus_type(u32 type_value);
-void susfs_spoof_avd_allowed(u32 s_type, u32 t_type, u32 c_type, u32 *avd_allowed);
+void susfs_spoof_avd_auditdeny(u32 s_type, u32 t_type, u32 c_type, u32 *avd_auditdeny);
 void susfs_parse_sus_path_app_strings(void);
 bool susfs_starts_with(const char *str, const char *prefix);
 bool susfs_ends_with(const char *str, const char *suffix);

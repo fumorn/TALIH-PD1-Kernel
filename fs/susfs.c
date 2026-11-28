@@ -1707,16 +1707,29 @@ bool susfs_is_sus_type(u32 type_value)
 EXPORT_SYMBOL(susfs_is_sus_type);
 
 /*
- * Restore the pre-inversion allowed bitmap for this (s_type, t_type, c_type)
- * triple. Called from security_compute_av() right after
- * context_struct_compute_av() has filled avd->allowed.
+ * Suppress the audit record that would otherwise be emitted because Nova
+ * inverted an allow rule.
+ *
+ * This deliberately touches auditdeny and NOT allowed. In avc_audit_required()
+ * the permission decision comes from avd->allowed while the decision to log
+ * comes from avd->auditdeny, so rewriting allowed would change what the
+ * process is permitted to do -- doing that unconditionally wiped
+ * platform_app's getattr on system_file and took SystemUI down in a crash
+ * loop. Clearing the matching auditdeny bit silences exactly the log entry
+ * the inversion would have produced and leaves access control untouched.
  */
-void susfs_spoof_avd_allowed(u32 s_type, u32 t_type, u32 c_type, u32 *avd_allowed)
+void susfs_spoof_avd_auditdeny(u32 s_type, u32 t_type, u32 c_type, u32 *avd_auditdeny)
 {
 	struct susfs_sus_av_rule *entry;
 	u32 key;
 
-	if (!avd_allowed)
+	if (!avd_auditdeny)
+		return;
+
+	/* Only act when the target type is one Nova actually rewrote; every
+	 * other rule keeps the policy's own audit setting.
+	 */
+	if (!susfs_is_sus_type(t_type))
 		return;
 
 	key = susfs_av_rule_hash(s_type, t_type, c_type);
@@ -1724,12 +1737,12 @@ void susfs_spoof_avd_allowed(u32 s_type, u32 t_type, u32 c_type, u32 *avd_allowe
 		if (entry->s_type == s_type &&
 		    entry->t_type == t_type &&
 		    entry->c_type == c_type) {
-			*avd_allowed = entry->orig_avd_allowed;
+			*avd_auditdeny &= entry->orig_avd_allowed;
 			return;
 		}
 	}
 }
-EXPORT_SYMBOL(susfs_spoof_avd_allowed);
+EXPORT_SYMBOL(susfs_spoof_avd_auditdeny);
 
 /* ------------------------------------------------------------------
  * SukiSU Nova compatibility layer.
@@ -1838,6 +1851,9 @@ int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type,
 	entry->s_type = s_type;
 	entry->t_type = t_type;
 	entry->c_type = c_type;
+	/* The bitmap the policy granted before Nova inverted the rule. Only
+	 * ever consumed as an auditdeny mask, never as an access decision.
+	 */
 	entry->orig_avd_allowed = orig_avd_allowed;
 	hash_add(SUS_AVD_ALLOWED_HLIST, &entry->node, key);
 	SUSFS_LOGI("av_rule '%u %u %u %u' added to SUS_AVD_ALLOWED_HLIST\n",

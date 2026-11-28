@@ -64,7 +64,7 @@
 #include "services.h"
 
 #ifdef CONFIG_KSU_SUSFS
-extern void susfs_spoof_avd_allowed(u32 s_type, u32 t_type, u32 c_type, u32 *avd_allowed);
+extern void susfs_spoof_avd_auditdeny(u32 s_type, u32 t_type, u32 c_type, u32 *avd_auditdeny);
 #endif
 #include "conditional.h"
 #include "mls.h"
@@ -1156,11 +1156,12 @@ void security_compute_av(struct selinux_state *state,
 	context_struct_compute_av(policydb, scontext, tcontext, tclass, avd,
 				  xperms);
 #ifdef CONFIG_KSU_SUSFS
-	/* Nova inverts allow rules to hide a type; restore the policy's own
-	 * decision so the AVC record shows what stock SELinux would have said.
+	/* Nova inverts allow rules to hide a type. Silence the audit record
+	 * that inversion would produce, without touching avd->allowed: the
+	 * allowed bitmap is the access decision itself.
 	 */
-	susfs_spoof_avd_allowed(scontext->type, tcontext->type, tclass,
-				&avd->allowed);
+	susfs_spoof_avd_auditdeny(scontext->type, tcontext->type, tclass,
+				  &avd->auditdeny);
 #endif
 	map_decision(&state->ss->map, orig_tclass, avd,
 		     policydb->allow_unknown);
@@ -1217,8 +1218,8 @@ void security_compute_av_user(struct selinux_state *state,
 	context_struct_compute_av(policydb, scontext, tcontext, tclass, avd,
 				  NULL);
 #ifdef CONFIG_KSU_SUSFS
-	susfs_spoof_avd_allowed(scontext->type, tcontext->type, tclass,
-				&avd->allowed);
+	susfs_spoof_avd_auditdeny(scontext->type, tcontext->type, tclass,
+				  &avd->auditdeny);
 #endif
  out:
 	read_unlock(&state->ss->policy_rwlock);
