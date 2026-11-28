@@ -69,6 +69,57 @@
 
 #define TASK_STRUCT_NON_ROOT_USER_APP_PROC BIT(24)
 
+/*
+ * Whether SUS_PATH / SUS_KSTAT hiding applies to the current task.
+ *
+ * The task flag alone is not enough. KernelSU sets it on every app uid, and on
+ * this device that includes SystemUI (uid 10159, a fixed appId). SystemUI then
+ * cannot read
+ *
+ *   /system/system_ext/etc/permissions/LineageParts.xml
+ *   /system/system_ext/etc/permissions/LineageSettingsProvider.xml
+ *
+ * so lineageglobalactions never registers on the binder and every construction
+ * of GlobalActionsDialogLite throws:
+ *
+ *   java.lang.RuntimeException: android.os.RemoteException:
+ *       Couldn't get lineageglobalactions on binder
+ *
+ * which took SystemUI down 175 times before this. Hiding has to be scoped by
+ * uid, not by "is this an app".
+ *
+ * Scope note: only the inode-hiding path is filtered. ksu_handle_umount_from_zygote()
+ * still runs for these uids, because hiding the KernelSU mounts from SystemUI
+ * is still wanted; it is reading the ROM's own permission XML that must work.
+ */
+struct susfs_uid_filter_entry {
+	uid_t start;
+	uid_t end;
+};
+
+#define SUSFS_UID_FILTER_MAX 32
+extern struct susfs_uid_filter_entry susfs_uid_filter[SUSFS_UID_FILTER_MAX];
+extern int susfs_uid_filter_count;
+
+static inline bool susfs_uid_is_hidden_uid(uid_t uid)
+{
+	int i;
+
+	for (i = 0; i < susfs_uid_filter_count; i++) {
+		if (uid >= susfs_uid_filter[i].start && uid <= susfs_uid_filter[i].end)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * Hiding applies when the task is an app that is not on the skip list.
+ * Reads susfs_uid_filter, so it must stay inline and cheap.
+ */
+#define SUSFS_HIDE_APPLIES() \
+	(likely(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) && \
+	 !susfs_uid_is_hidden_uid(current_uid().val))
+
 #define SUSFS_IS_INODE_SUS_MAP(inode) \
 	unlikely(inode && inode->i_mapping && \
 		 test_bit(AS_FLAGS_SUS_MAP, &inode->i_mapping->flags))

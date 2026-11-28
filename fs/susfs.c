@@ -22,6 +22,18 @@ extern int path_umount(struct path *path, int flags);
 
 static spinlock_t susfs_spin_lock;
 
+/*
+ * uids that must keep seeing the files SUS_PATH hides. See the comment on
+ * SUSFS_HIDE_APPLIES() in susfs_def.h for why SystemUI is on this by default.
+ */
+struct susfs_uid_filter_entry susfs_uid_filter[SUSFS_UID_FILTER_MAX] = {
+	{ 1000,  1000  },	/* system: framework services */
+	{ 10159, 10159 },	/* com.android.systemui, appId fixed at install */
+};
+int susfs_uid_filter_count = 2;
+EXPORT_SYMBOL(susfs_uid_filter);
+EXPORT_SYMBOL(susfs_uid_filter_count);
+
 extern bool susfs_is_current_ksu_domain(void);
 
 #ifdef CONFIG_KSU_SUSFS_ENABLE_LOG

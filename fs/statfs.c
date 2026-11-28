@@ -78,7 +78,7 @@ int vfs_statfs(const struct path *path, struct kstatfs *buf)
 	struct mount *mnt;
 
 	mnt = real_mount(path->mnt);
-	if (likely(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC)) {
+	if (SUSFS_HIDE_APPLIES()) {
 		/* Walk out of the fake mounts SUSFS itself creates; those get
 		 * mnt_id >= DEFAULT_SUS_MNT_ID by construction.
 		 */

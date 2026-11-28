@@ -65,7 +65,7 @@ static int seq_show(struct seq_file *m, void *v)
 
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 	mnt = real_mount(file->f_path.mnt);
-	if (likely(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) &&
+	if (SUSFS_HIDE_APPLIES() &&
 			mnt->mnt_id >= DEFAULT_SUS_MNT_ID) {
 		for (; mnt->mnt_id >= DEFAULT_SUS_MNT_ID; mnt = mnt->mnt_parent) { }
 	}
@@ -184,7 +184,7 @@ static int proc_fd_link(struct dentry *dentry, struct path *path)
 			 * point at, so refuse to resolve it: the fd stays open and
 			 * usable, the identity behind it stays private.
 			 */
-			if (unlikely(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) &&
+			if (SUSFS_HIDE_APPLIES() &&
 			    susfs_is_inode_sus_kstat(file_inode(fd_file))) {
 				ret = -ENOENT;
 			} else
