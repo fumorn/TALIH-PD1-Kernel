@@ -49,10 +49,7 @@ jobs:
           sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<'EOF'
           Types: deb
           URIs: https://archive.ubuntu.com/ubuntu/
-          # noble-updates publishes a newer gcc-13 than the gcc-13-cross
-          # packages in noble were built against, which makes
-          # gcc-13-aarch64-linux-gnu unresolvable. Base suite only.
-          Suites: noble
+          Suites: noble noble-updates
           Components: main universe restricted multiverse
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 
@@ -67,18 +64,20 @@ jobs:
           Acquire::http::Timeout "120";
           Acquire::https::Timeout "120";
           EOF
-          # The noble archive keeps moving its cross-toolchain point releases,
-          # and a pinned "noble" snapshot can end up requesting a gcc-13-cross
-          # version that is no longer in the pool (unresolvable dependency loop
-          # between gcc-13-aarch64-linux-gnu and its cpp/binutils siblings).
-          # Let apt resolve against whatever the archive currently publishes.
+          # The runner image carries its own archive snapshot, and the noble
+          # archive moves its cross-toolchain point releases. Mixing suites
+          # (updates without the matching binutils-common, or base-only while
+          # gcc-aarch64-linux-gnu asks for the updates-era cpp) leaves
+          # gcc-aarch64-linux-gnu unresolvable. Start from a fully upgraded
+          # base so apt resolves one consistent generation, then retry with
+          # --fix-missing if a mirror is briefly out of sync.
           sudo apt-get update
+          sudo apt-get dist-upgrade -y
           sudo apt-get install -y --no-install-recommends \
             gcc-aarch64-linux-gnu libssl-dev flex bison bc ccache \
             || {
-              echo "::warning::cross gcc install failed, retrying with upgraded index"
-              sudo apt-get dist-upgrade -y || true
-              sudo apt-get install -y --no-install-recommends \
+              echo "::warning::cross gcc install failed, retrying with --fix-missing"
+              sudo apt-get install -y --fix-missing --no-install-recommends \
                 gcc-aarch64-linux-gnu libssl-dev flex bison bc ccache
             }
           aarch64-linux-gnu-gcc --version | head -1
