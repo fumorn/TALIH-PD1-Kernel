@@ -37,7 +37,9 @@
 extern bool susfs_is_current_ksu_domain(void);
 extern bool susfs_is_current_zygote_domain(void);
 
+static DEFINE_IDA(susfs_mnt_id_ida);
 static DEFINE_IDA(susfs_mnt_group_ida);
+static int susfs_mnt_id_start = DEFAULT_SUS_MNT_ID;
 static int susfs_mnt_group_start = DEFAULT_SUS_MNT_GROUP_ID;
 
 #define CL_COPY_MNT_NS BIT(25) /* used by copy_mnt_ns() */
@@ -126,25 +128,17 @@ static inline struct hlist_head *mp_hash(struct dentry *dentry)
 }
 
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-/*
- * mnt_alloc_id() that reserves an id in the SUS range instead of the normal
- * one. fs/proc_namespace.c drops every mount whose mnt_id is
- * >= DEFAULT_SUS_MNT_ID, which is how SUS_MOUNT hides the KernelSU module
- * mounts and the SUSFS sepolicy bind mounts.
- *
- * Takes ids from mnt_id_ida, the same allocator mnt_alloc_id() uses, so
- * mnt_free_id() (which does ida_remove(&mnt_id_ida, id)) stays correct. An
- * earlier version of this function used a private IDA and was never wired up
- * partly because that would have leaked ids on every unmount.
- */
+// Our own mnt_alloc_id() that assigns mnt_id starting from DEFAULT_SUS_MNT_ID
 static int __maybe_unused susfs_mnt_alloc_id(struct mount *mnt)
 {
 	int res;
 
 retry:
-	ida_pre_get(&mnt_id_ida, GFP_KERNEL);
+	ida_pre_get(&susfs_mnt_id_ida, GFP_KERNEL);
 	spin_lock(&mnt_id_lock);
-	res = ida_get_new_above(&mnt_id_ida, DEFAULT_SUS_MNT_ID, &mnt->mnt_id);
+	res = ida_get_new_above(&susfs_mnt_id_ida, susfs_mnt_id_start, &mnt->mnt_id);
+	if (!res)
+		susfs_mnt_id_start = mnt->mnt_id + 1;
 	spin_unlock(&mnt_id_lock);
 	if (res == -EAGAIN)
 		goto retry;
@@ -1106,35 +1100,6 @@ static struct mount *skip_mnt_tree(struct mount *p)
 	return p;
 }
 
-#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-/*
- * alloc_vfsmnt(), except the id comes from the SUS range.
- *
- * Reusing alloc_vfsmnt() and then re-reserving the id is deliberate: the field
- * initialisation in there (mnt_pcp, the list heads, the hash node) is easy to
- * get subtly wrong by hand, and v2.4.0 grew a whole duplicate of the function
- * that this port does not need to repeat. Release the normal id first so it
- * returns to the allocator, then take one at or above DEFAULT_SUS_MNT_ID from
- * the same ida -- that keeps mnt_free_id(), which removes from mnt_id_ida,
- * correct for both kinds.
- */
-static struct mount *susfs_alloc_ksu_vfsmnt(const char *name)
-{
-	struct mount *mnt = alloc_vfsmnt(name);
-
-	if (!mnt)
-		return NULL;
-
-	mnt_free_id(mnt);
-	if (susfs_mnt_alloc_id(mnt)) {
-		free_vfsmnt(mnt);
-		return NULL;
-	}
-
-	return mnt;
-}
-#endif /* CONFIG_KSU_SUSFS_SUS_MOUNT */
-
 struct vfsmount *
 vfs_kern_mount(struct file_system_type *type, int flags, const char *name, void *data)
 {
@@ -1144,19 +1109,7 @@ vfs_kern_mount(struct file_system_type *type, int flags, const char *name, void 
 	if (!type)
 		return ERR_PTR(-ENODEV);
 
-#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-	/*
-	 * Mounts created from the KernelSU domain are the module overlays and
-	 * the SUSFS sepolicy bind mounts. Reserve their ids in the SUS range so
-	 * show_mountinfo()/show_mount() drop them for app uids.
-	 */
-	if (susfs_is_current_ksu_domain())
-		mnt = susfs_alloc_ksu_vfsmnt(name);
-	else
-		mnt = alloc_vfsmnt(name);
-#else
 	mnt = alloc_vfsmnt(name);
-#endif
 	if (!mnt)
 		return ERR_PTR(-ENOMEM);
 
@@ -1212,20 +1165,7 @@ static struct mount *clone_mnt(struct mount *old, struct dentry *root,
 	struct mount *mnt;
 	int err;
 
-#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-	/*
-	 * Two ways a clone lands in the SUS range: it is cloned from a mount
-	 * that already has a SUS id (so the property is inherited down the
-	 * chain), or the clone itself happens in the KernelSU domain.
-	 */
-	if (old->mnt_id >= DEFAULT_SUS_MNT_ID ||
-	    susfs_is_current_ksu_domain())
-		mnt = susfs_alloc_ksu_vfsmnt(old->mnt_devname);
-	else
-		mnt = alloc_vfsmnt(old->mnt_devname);
-#else
 	mnt = alloc_vfsmnt(old->mnt_devname);
-#endif
 	if (!mnt)
 		return ERR_PTR(-ENOMEM);
 

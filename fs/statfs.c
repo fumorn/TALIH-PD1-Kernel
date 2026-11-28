@@ -11,7 +11,6 @@
 #include <linux/compat.h>
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 #include <linux/susfs_def.h>
-#include "mount.h"
 #endif
 #include "internal.h"
 
@@ -74,50 +73,11 @@ static int statfs_by_dentry(struct dentry *dentry, struct kstatfs *buf)
 int vfs_statfs(const struct path *path, struct kstatfs *buf)
 {
 	int error;
-#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-	struct mount *mnt;
 
-	mnt = real_mount(path->mnt);
-	if (SUSFS_HIDE_APPLIES()) {
-		/* Walk out of the fake mounts SUSFS itself creates; those get
-		 * mnt_id >= DEFAULT_SUS_MNT_ID by construction.
-		 */
-		for (; mnt->mnt_id >= DEFAULT_SUS_MNT_ID; mnt = mnt->mnt_parent) {}
-
-		/*
-		 * KernelSU module overlays are ordinary overlay mounts, so
-		 * their mnt_id is small (237, 241, ...) and the loop above
-		 * never looks at them. The mount table entry is already
-		 * filtered out of /proc/<pid>/mountinfo for app uids, which
-		 * leaves statfs() reporting f_type == overlay for a mount the
-		 * process cannot see. Report the underlying filesystem
-		 * instead so the two views agree.
-		 *
-		 * Overlays stack: /system/bin (257) sits on an overlay of
-		 * /system (253), which sits on the real mount (32). Walk the
-		 * whole chain, bounded so a pathological parent cycle cannot
-		 * spin here.
-		 */
-		{
-			int depth = 8;
-
-			while (depth-- > 0 &&
-			       mnt->mnt_parent && mnt->mnt_parent != mnt &&
-			       mnt->mnt.mnt_sb && mnt->mnt.mnt_sb->s_type &&
-			       !strcmp(mnt->mnt.mnt_sb->s_type->name, "overlay"))
-				mnt = mnt->mnt_parent;
-		}
-	}
-	error = statfs_by_dentry(mnt->mnt.mnt_root, buf);
-	if (!error)
-		buf->f_flags = calculate_f_flags(&mnt->mnt);
-	return error;
-#else
 	error = statfs_by_dentry(path->dentry, buf);
 	if (!error)
 		buf->f_flags = calculate_f_flags(path->mnt);
 	return error;
-#endif
 }
 EXPORT_SYMBOL(vfs_statfs);
 
