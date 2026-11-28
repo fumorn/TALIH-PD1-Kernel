@@ -88,16 +88,30 @@ jobs:
           export PATH="/opt/clang/bin:$PATH"
           export CCACHE_DIR="$HOME/.ccache"
           export CCACHE_COMPILERCHECK=content
+          export CCACHE_NOHASHDIR=1
+          # Keep ccache from turning a compiler failure into a truncated
+          # output stream; without this a killed sub-make leaves ld.lld
+          # writing into a closed pipe ("LLVM ERROR: IO failure on output
+          # stream: Broken pipe") and buries the real error.
+          export CCACHE_LOGFILE="$RUNNER_TEMP/ccache.log"
           ccache --zero-stats
+          nproc
           # Use the LLVM binutils that ship with the prebuilt clang so the
           # build has no dependency on a cross GCC toolchain at all.
+          # -k is deliberate: one run surfaces every independent failure
+          # instead of stopping at the first, which is far faster to iterate
+          # on. The broken-pipe noise that used to come with it was the
+          # ccache pipe, not the compiler; CCACHE_LOGFILE above keeps ccache
+          # out of the compiler's output path so the real diagnostics stand
+          # out.
           make ARCH=arm64 CC="ccache clang" \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             LD=ld.lld AR=llvm-ar NM=llvm-nm \
             OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             KBUILD_BUILD_VERSION="${{ github.run_number }}" \
-            -j"$(nproc)" -k Image dtbs
+            -j"$(nproc)" -k --output-sync=target \
+            Image dtbs
           ccache --show-stats
           test -s arch/arm64/boot/Image
           test -s arch/arm64/boot/dts/mediatek/mt6771.dtb

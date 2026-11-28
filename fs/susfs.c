@@ -1718,3 +1718,32 @@ void susfs_parse_sus_path_app_strings(void)
 {
 }
 EXPORT_SYMBOL(susfs_parse_sus_path_app_strings);
+
+/* String helpers the SukiSU Nova kernel code expects from susfs. */
+bool susfs_starts_with(const char *str, const char *prefix)
+{
+	size_t len;
+
+	if (!str || !prefix)
+		return false;
+
+	len = strlen(prefix);
+	return !strncmp(str, prefix, len);
+}
+EXPORT_SYMBOL(susfs_starts_with);
+
+bool susfs_ends_with(const char *str, const char *suffix)
+{
+	size_t slen, tlen;
+
+	if (!str || !suffix)
+		return false;
+
+	slen = strlen(str);
+	tlen = strlen(suffix);
+	if (tlen > slen)
+		return false;
+
+	return !strcmp(str + slen - tlen, suffix);
+}
+EXPORT_SYMBOL(susfs_ends_with);
