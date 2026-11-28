@@ -180,7 +180,14 @@ int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, voi
 	return ksu_handle_execveat_sucompat(fd, filename_ptr, argv, envp, flags);
 }
 
-int ksu_handle_faccessat(int *dfd, struct filename **filename_ptr, int *mode, int *__unused_flags)
+/*
+ * Kernel-filename variant, for call sites that already hold a struct
+ * filename (do_filp_open and friends). Kept under a distinct name so the
+ * plain ksu_handle_faccessat/ksu_handle_stat names can stay on the
+ * user-pointer ABI that the syscall entry points in fs/stat.c and
+ * fs/open.c actually pass, which is what this tree wires up.
+ */
+int ksu_handle_faccessat_kernel(int *dfd, struct filename **filename_ptr, int *mode, int *__unused_flags)
 {
 	struct filename *filename = *filename_ptr;
 
@@ -195,7 +202,7 @@ int ksu_handle_faccessat(int *dfd, struct filename **filename_ptr, int *mode, in
 	return 0;
 }
 
-int ksu_handle_stat(int *dfd, struct filename **filename_ptr, int *flags)
+int ksu_handle_stat_kernel(int *dfd, struct filename **filename_ptr, int *flags)
 {
 	struct filename *filename = *filename_ptr;
 
@@ -207,6 +214,52 @@ int ksu_handle_stat(int *dfd, struct filename **filename_ptr, int *flags)
 
 	pr_info("ksu_handle_stat: su->sh!\n");
 	memcpy_inline(filename->name, sh_path, sizeof(sh_path));
+	return 0;
+}
+
+/*
+ * User-pointer variants.
+ *
+ * The syscall entry points this tree hooks (SYSCALL_DEFINE4(newfstatat) and
+ * friends in fs/stat.c, do_faccessat in fs/open.c) only have the
+ * __user path string, never a struct filename: that object is built later,
+ * inside the path walk. Feeding such a pointer to the kernel-filename
+ * variant above dereferences a user address in kernel context and kills
+ * init on its very first newfstatat, which is exactly what #141 did.
+ *
+ * These match the declarations the fs call sites carry and operate on the
+ * user string, so they are safe at syscall entry.
+ */
+static __always_inline void ksu_sucompat_user_common_fs(const char __user **filename_user,
+							const char *syscall_name)
+{
+	if (!filename_user || !*filename_user)
+		return;
+
+	if (!is_su_allowed((const void **)filename_user))
+		return;
+
+	if (!is_user_filename_su(filename_user))
+		return;
+
+	if (!__builtin_strcmp(syscall_name, "sys_faccessat"))
+		write_sulog('a');
+	if (!__builtin_strcmp(syscall_name, "sys_newfstatat"))
+		write_sulog('s');
+
+	pr_info("su_compat: %s su->sh!%s\n", syscall_name, is_compat_task() ? " [compat]" : "");
+	*filename_user = sh_user_path();
+}
+
+int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *__unused_flags)
+{
+	ksu_sucompat_user_common_fs(filename_user, "sys_faccessat");
+	return 0;
+}
+
+int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags)
+{
+	ksu_sucompat_user_common_fs(filename_user, "sys_newfstatat");
 	return 0;
 }
 
