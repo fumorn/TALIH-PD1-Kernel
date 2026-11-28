@@ -42,21 +42,36 @@
 #define DEFAULT_SUS_MNT_GROUP_ID 1000 /* used by mount->mnt_group_id */
 
 /*
- * inode->i_state => storing flag 'INODE_STATE_'
+ * Flags live in inode->i_mapping->flags, as an `unsigned long', rather than in
+ * inode->i_state.
+ *
+ * inode->i_state is the VFS lifetime/dirty state and is rebuilt from scratch
+ * whenever an inode is allocated, and FUSE in particular keeps its own state
+ * in the embedded struct inode of fs/fuse/fuse_i.h:struct fuse_inode. Writing
+ * our bits there would be neither safe nor visible through a FUSE lookup.
+ * address_space->flags is per-mapping, survives for as long as the inode is
+ * hashed, and is the same place v2.4.0 uses.
+ *
+ * On 4.14 enum mapping_flags in include/linux/pagemap.h only occupies bits
+ * 0..5, so 33..39 are free. The numbers match v2.4.0 so the two can be read
+ * side by side.
+ *
  * mount->mnt.susfs_mnt_id_backup => storing original mnt_id of normal mounts or custom sus mnt_id of sus mounts
  * task_struct->susfs_last_fake_mnt_id => storing last valid fake mnt_id
  * task_struct->susfs_task_state => storing flag 'TASK_STRUCT_'
  */
 
-#define INODE_STATE_SUS_PATH BIT(24)
-#define INODE_STATE_SUS_MOUNT BIT(25)
-#define INODE_STATE_SUS_KSTAT BIT(26)
-#define INODE_STATE_OPEN_REDIRECT BIT(27)
-#define INODE_STATE_SUS_MAP BIT(28)
+#define AS_FLAGS_SUS_PATH        33
+#define AS_FLAGS_SUS_MOUNT       34
+#define AS_FLAGS_SUS_KSTAT       35
+#define AS_FLAGS_OPEN_REDIRECT   36
+#define AS_FLAGS_SUS_MAP         39
 
 #define TASK_STRUCT_NON_ROOT_USER_APP_PROC BIT(24)
 
-#define SUSFS_IS_INODE_SUS_MAP(inode) unlikely(inode && (inode->i_state & INODE_STATE_SUS_MAP))
+#define SUSFS_IS_INODE_SUS_MAP(inode) \
+	unlikely(inode && inode->i_mapping && \
+		 test_bit(AS_FLAGS_SUS_MAP, &inode->i_mapping->flags))
 
 #define SUSFS_ENABLED_FEATURES_SIZE 8192
 #define MAGIC_MOUNT_WORKDIR "/debug_ramdisk/workdir"

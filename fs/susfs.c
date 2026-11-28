@@ -70,9 +70,9 @@ static int susfs_update_sus_path_inode(char *target_pathname) {
 		return 1;
 	}
 
-	if (!(inode->i_state & INODE_STATE_SUS_PATH)) {
+	if (inode->i_mapping && !test_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags)) {
 		spin_lock(&inode->i_lock);
-		inode->i_state |= INODE_STATE_SUS_PATH;
+		set_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags);
 		spin_unlock(&inode->i_lock);
 	}
 	path_put(&p);
@@ -156,7 +156,7 @@ static void susfs_update_sus_mount_inode(char *target_pathname) {
 	/* It is important to check if the mount has a legit peer group id, if so we cannot add them to sus_mount,
 	 * since there are chances that the mount is a legit mountpoint, and it can be misued by other susfs functions in future.
 	 * And by doing this it won't affect the sus_mount check as other susfs functions check by mnt->mnt_id
-	 * instead of INODE_STATE_SUS_MOUNT.
+	 * instead of AS_FLAGS_SUS_MOUNT.
 	 */
 	mnt = real_mount(p.mnt);
 	if (mnt->mnt_group_id > 0 && // 0 means no peer group
@@ -172,9 +172,9 @@ static void susfs_update_sus_mount_inode(char *target_pathname) {
 		return;
 	}
 
-	if (!(inode->i_state & INODE_STATE_SUS_MOUNT)) {
+	if (inode->i_mapping && !test_bit(AS_FLAGS_SUS_MOUNT, &inode->i_mapping->flags)) {
 		spin_lock(&inode->i_lock);
-		inode->i_state |= INODE_STATE_SUS_MOUNT;
+		set_bit(AS_FLAGS_SUS_MOUNT, &inode->i_mapping->flags);
 		spin_unlock(&inode->i_lock);
 	}
 	path_put(&p);
@@ -244,9 +244,9 @@ int susfs_auto_add_sus_bind_mount(const char *pathname, struct path *path_target
 	}
 	inode = path_target->dentry->d_inode;
 	if (!inode) return 1;
-	if (!(inode->i_state & INODE_STATE_SUS_MOUNT)) {
+	if (inode->i_mapping && !test_bit(AS_FLAGS_SUS_MOUNT, &inode->i_mapping->flags)) {
 		spin_lock(&inode->i_lock);
-		inode->i_state |= INODE_STATE_SUS_MOUNT;
+		set_bit(AS_FLAGS_SUS_MOUNT, &inode->i_mapping->flags);
 		spin_unlock(&inode->i_lock);
 		SUSFS_LOGI("set SUS_MOUNT inode state for source bind mount path '%s'\n", pathname);
 	}
@@ -288,9 +288,9 @@ set_inode_sus_mount:
 		goto out_path_put;
 		return;
 	}
-	if (!(inode->i_state & INODE_STATE_SUS_MOUNT)) {
+	if (inode->i_mapping && !test_bit(AS_FLAGS_SUS_MOUNT, &inode->i_mapping->flags)) {
 		spin_lock(&inode->i_lock);
-		inode->i_state |= INODE_STATE_SUS_MOUNT;
+		set_bit(AS_FLAGS_SUS_MOUNT, &inode->i_mapping->flags);
 		spin_unlock(&inode->i_lock);
 		SUSFS_LOGI("set SUS_MOUNT inode state for default KSU mount path '%s'\n", pathname);
 	}
@@ -331,9 +331,9 @@ static int susfs_update_sus_kstat_inode(char *target_pathname) {
 		return 1;
 	}
 
-	if (!(inode->i_state & INODE_STATE_SUS_KSTAT)) {
+	if (inode->i_mapping && !test_bit(AS_FLAGS_SUS_KSTAT, &inode->i_mapping->flags)) {
 		spin_lock(&inode->i_lock);
-		inode->i_state |= INODE_STATE_SUS_KSTAT;
+		set_bit(AS_FLAGS_SUS_KSTAT, &inode->i_mapping->flags);
 		spin_unlock(&inode->i_lock);
 	}
 	path_put(&p);
@@ -599,8 +599,8 @@ void susfs_auto_add_try_umount_for_bind_mount(struct path *path) {
 #endif
 
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-	if (path->dentry->d_inode->i_state & INODE_STATE_SUS_KSTAT) {
-		SUSFS_LOGI("skip adding path to try_umount list as its inode is flagged INODE_STATE_SUS_KSTAT already\n");
+	if ((path->dentry->d_inode->i_mapping && test_bit(AS_FLAGS_SUS_KSTAT, &path->dentry->d_inode->i_mapping->flags))) {
+		SUSFS_LOGI("skip adding path to try_umount list as its inode is flagged AS_FLAGS_SUS_KSTAT already\n");
 		return;
 	}
 #endif
@@ -785,9 +785,11 @@ static int susfs_update_open_redirect_inode(struct st_susfs_open_redirect_hlist 
 		goto out_path_put_target;
 	}
 
-	spin_lock(&inode_target->i_lock);
-	inode_target->i_state |= INODE_STATE_OPEN_REDIRECT;
-	spin_unlock(&inode_target->i_lock);
+	if (inode_target->i_mapping) {
+		spin_lock(&inode_target->i_lock);
+		set_bit(AS_FLAGS_OPEN_REDIRECT, &inode_target->i_mapping->flags);
+		spin_unlock(&inode_target->i_lock);
+	}
 
 out_path_put_target:
 	path_put(&path_target);
@@ -863,7 +865,7 @@ struct filename* susfs_get_redirected_path(unsigned long ino) {
 bool susfs_is_sus_su_hooks_enabled __read_mostly = false;
 static int susfs_sus_su_working_mode = 0;
 
-/* Non-kprobe sus_su for 4.14: mark the su inodes with INODE_STATE_SUS_PATH
+/* Non-kprobe sus_su for 4.14: mark the su inodes with AS_FLAGS_SUS_PATH
  * so the existing sus_path hooks hide them from user app processes. */
 static const char *sus_su_paths[] = {
 	"/system/bin/su",
@@ -882,18 +884,20 @@ static void susfs_set_su_inodes_state(unsigned long state)
 
 		if (kern_path(sus_su_paths[i], LOOKUP_FOLLOW, &p))
 			continue;
-		if (p.dentry && p.dentry->d_inode) {
+		if (p.dentry && p.dentry->d_inode && p.dentry->d_inode->i_mapping) {
 			if (state)
-				p.dentry->d_inode->i_state |= INODE_STATE_SUS_PATH;
+				set_bit(AS_FLAGS_SUS_PATH,
+					&p.dentry->d_inode->i_mapping->flags);
 			else
-				p.dentry->d_inode->i_state &= ~INODE_STATE_SUS_PATH;
+				clear_bit(AS_FLAGS_SUS_PATH,
+					  &p.dentry->d_inode->i_mapping->flags);
 		}
 		path_put(&p);
 	}
 }
 
 void ksu_susfs_enable_sus_su(void) {
-	susfs_set_su_inodes_state(INODE_STATE_SUS_PATH);
+	susfs_set_su_inodes_state(AS_FLAGS_SUS_PATH);
 }
 
 void ksu_susfs_disable_sus_su(void) {
@@ -1094,10 +1098,16 @@ void susfs_add_sus_map(void __user **user_info) {
 		goto out_path_put_path;
 	}
 
+	if (!inode->i_mapping) {
+		SUSFS_LOGE("inode->i_mapping is NULL\n");
+		info.err = -ENOENT;
+		goto out_path_put_path;
+	}
+
 	spin_lock(&inode->i_lock);
-	inode->i_state |= INODE_STATE_SUS_MAP;
+	set_bit(AS_FLAGS_SUS_MAP, &inode->i_mapping->flags);
 	spin_unlock(&inode->i_lock);
-	SUSFS_LOGI("pathname: '%s', ino: %lu is flagged as INODE_STATE_SUS_MAP\n",
+	SUSFS_LOGI("pathname: '%s', ino: %lu is flagged as AS_FLAGS_SUS_MAP\n",
 			info.target_pathname, inode->i_ino);
 	info.err = 0;
 out_path_put_path:
@@ -1918,7 +1928,7 @@ bool susfs_is_inode_sus_kstat(struct inode *inode)
 	if (!inode)
 		return false;
 
-	return !!(inode->i_state & INODE_STATE_SUS_KSTAT);
+	return !!((inode->i_mapping && test_bit(AS_FLAGS_SUS_KSTAT, &inode->i_mapping->flags)));
 }
 EXPORT_SYMBOL(susfs_is_inode_sus_kstat);
 
