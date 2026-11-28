@@ -79,7 +79,25 @@ int vfs_statfs(const struct path *path, struct kstatfs *buf)
 
 	mnt = real_mount(path->mnt);
 	if (likely(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC)) {
+		/* Walk out of the fake mounts SUSFS itself creates; those get
+		 * mnt_id >= DEFAULT_SUS_MNT_ID by construction.
+		 */
 		for (; mnt->mnt_id >= DEFAULT_SUS_MNT_ID; mnt = mnt->mnt_parent) {}
+
+		/*
+		 * KernelSU module overlays are ordinary overlay mounts, so
+		 * their mnt_id is small (237, 241, ...) and the loop above
+		 * never looks at them. The mount table entry is already
+		 * filtered out of /proc/<pid>/mountinfo for app uids, which
+		 * leaves statfs() reporting f_type == overlay for a mount the
+		 * process cannot see. Report the underlying filesystem
+		 * instead so the two views agree.
+		 */
+		if (mnt->mnt_parent && mnt->mnt_parent != mnt &&
+		    mnt->mnt.mnt_sb &&
+		    mnt->mnt.mnt_sb->s_type &&
+		    !strcmp(mnt->mnt.mnt_sb->s_type->name, "overlay"))
+			mnt = mnt->mnt_parent;
 	}
 	error = statfs_by_dentry(mnt->mnt.mnt_root, buf);
 	if (!error)
