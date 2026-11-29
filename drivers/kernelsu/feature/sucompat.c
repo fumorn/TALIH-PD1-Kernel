@@ -269,6 +269,20 @@ static __always_inline void ksu_sucompat_user_common_fs(const char __user **file
 	if (!ksu_fs_user_path_is_su(filename_user))
 		return;
 
+	/*
+	 * Internal kernel callers must see the real path.
+	 *
+	 * susfs_update_sus_path_inode() resolves a target with kern_path() while
+	 * running on the calling thread, and that resolution goes through the same
+	 * vfs_statx hook. Rewriting it to /system/bin/sh made the sus_path
+	 * registration of /system/bin/su fail with "Failed opening file", and
+	 * silently tagged sh's inode instead. ksu / root threads are not ordinary
+	 * apps trying to invoke su, so leave them alone and fall through to the
+	 * original path.
+	 */
+	if (!ksu_is_seccomp_enabled())
+		return;
+
 	if (!__builtin_strcmp(syscall_name, "sys_faccessat"))
 		write_sulog('a');
 	if (!__builtin_strcmp(syscall_name, "sys_newfstatat"))

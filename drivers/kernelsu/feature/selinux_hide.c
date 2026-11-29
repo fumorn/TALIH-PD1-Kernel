@@ -397,20 +397,39 @@ try_again:
 
 page_ok:
 #ifdef CONFIG_KSU_SUSFS
-	// the kernel patch serves fake_status itself, no fops hijack needed
+	/*
+	 * The SUSFS kernel patch is expected to serve the fake status page and to
+	 * rewrite /sys/fs/selinux/{status,context,access} on its own whenever
+	 * ksu_selinux_hide_running is set.  This tree does not carry that patch:
+	 * security/selinux/selinuxfs.c has no SUSFS or KSU hooks at all, so taking
+	 * this branch alone would leave both sides unserved and
+	 * ksu_selinux_hide_running stuck at false.
+	 *
+	 * Keep the fake page preparation, but always install the fops hijacks
+	 * below.  They are self contained (patch_ro_slot on the selinuxfs inode
+	 * file_operations) and do not race the SUSFS patch because this tree has
+	 * none.  If a future tree gains the patch, gate the hijacks on its presence
+	 * instead of removing them again.
+	 */
 	initialize_fake_status();
 	if (fake_status) {
 		if (ksu_fake_status_init_pending())
 			ksu_fake_status_init_stop();
-		if (ksu_selinux_hide_enabled)
-			ksu_selinux_hide_running = true;
 	} else {
-		pr_warn("selinux_hide: fake status not ready, SUSFS status spoof disabled\n");
+		pr_warn("selinux_hide: fake status not ready\n");
 	}
-#else
+#endif
 	ksu_init_hook_sel_handle_status_ops_open();
 	ksu_init_hook_transaction_ops_write();
-#endif
+
+	/*
+	 * ksu_selinux_hide_running gates the kernel side status/context/access
+	 * spoof.  The SUSFS branch above used to set it only when fake_status was
+	 * present, which never held here; set it whenever both the feature and the
+	 * hijacks are in place.
+	 */
+	if (ksu_selinux_hide_enabled)
+		ksu_selinux_hide_running = true;
 
 	// selinux_setprocattr hook init is on lsm.
 	
