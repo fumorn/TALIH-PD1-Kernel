@@ -1829,7 +1829,7 @@ again:
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 	if (!IS_ERR(dentry) && dentry->d_inode && unlikely(dentry->d_inode->i_mapping && test_bit(AS_FLAGS_SUS_PATH, &dentry->d_inode->i_mapping->flags)) && SUSFS_HIDE_APPLIES()) {
 		dput(dentry);
-		return ERR_PTR(-ENOENT);
+		dentry = ERR_PTR(-ENOENT);
 	}
 #endif
 out:
