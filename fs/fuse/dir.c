@@ -15,6 +15,25 @@
 #include <linux/slab.h>
 #include <linux/xattr.h>
 #include <linux/posix_acl.h>
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+#include <linux/susfs_def.h>
+/*
+ * SUSFS marks the inode behind a registered path with AS_FLAGS_SUS_PATH and
+ * hides it from the fs/namei.c, fs/dcache.c, fs/readdir.c and fs/stat.c hooks.
+ * On this device /sdcard is served by classic FUSE over /data/media, so the
+ * dentry an app walks belongs to a fuse inode, not to the ext4 one that carries
+ * the flag: testing i_mapping here would never match. The inode numbers are
+ * shared between the two views (verified: /sdcard/Android/data/<pkg> and
+ * /data/media/0/Android/data/<pkg> report the same i_ino), so look the number
+ * up in the SUS_PATH_HLIST that susfs_add_sus_path() already populates.
+ */
+extern int susfs_sus_ino_for_filldir64(unsigned long ino);
+
+static __always_inline bool susfs_fuse_hide_ino(unsigned long ino)
+{
+	return SUSFS_HIDE_APPLIES() && susfs_sus_ino_for_filldir64(ino);
+}
+#endif
 
 static bool fuse_use_readdirplus(struct inode *dir, struct dir_context *ctx)
 {
@@ -424,6 +443,19 @@ static struct dentry *fuse_lookup(struct inode *dir, struct dentry *entry,
 	err = -EIO;
 	if (inode && get_node_id(inode) == FUSE_ROOT_ID)
 		goto out_iput;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/*
+	 * Report a hidden path as absent. Look the entry up in the SUS_PATH_HLIST
+	 * by inode number, which the ext4 view of /data/media shares with the
+	 * fuse view, so a path registered through /data/media/0/Android/data/<pkg>
+	 * also hides /sdcard/Android/data/<pkg> from an ordinary app.
+	 */
+	if (inode && susfs_fuse_hide_ino(inode->i_ino)) {
+		iput(inode);
+		return ERR_PTR(-ENOENT);
+	}
+#endif
 
 	newent = d_splice_alias(inode, entry);
 	err = PTR_ERR(newent);
@@ -1220,6 +1252,19 @@ static int parse_dirfile(char *buf, size_t nbytes, struct file *file,
 		if (memchr(dirent->name, '/', dirent->namelen) != NULL)
 			return -EIO;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		/*
+		 * Skip the entry for hidden inodes but still advance past this
+		 * record, so the caller keeps walking the rest of the directory.
+		 */
+		if (susfs_fuse_hide_ino(dirent->ino)) {
+			buf += reclen;
+			nbytes -= reclen;
+			ctx->pos = dirent->off;
+			continue;
+		}
+#endif
+
 		if (!dir_emit(ctx, dirent->name, dirent->namelen,
 			       dirent->ino, dirent->type))
 			break;
@@ -1364,8 +1409,23 @@ static int parse_dirplusfile(char *buf, size_t nbytes, struct file *file,
 			   we need to send a FORGET for each of those
 			   which we did not link.
 			*/
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+			/*
+			 * A hidden entry must not be reported, but its
+			 * direntplus record still carries nodeid that the
+			 * fuse_direntplus_link() call below has to account
+			 * for. Suppress only the dir_emit() and keep the
+			 * rest of the loop untouched.
+			 */
+			if (!susfs_fuse_hide_ino(dirent->ino)) {
+				over = !dir_emit(ctx, dirent->name,
+						 dirent->namelen, dirent->ino,
+						 dirent->type);
+			}
+#else
 			over = !dir_emit(ctx, dirent->name, dirent->namelen,
 				       dirent->ino, dirent->type);
+#endif
 			if (!over)
 				ctx->pos = dirent->off;
 		}
@@ -1866,6 +1926,12 @@ static int fuse_getattr(const struct path *path, struct kstat *stat,
 
 	if (!fuse_allow_current_process(fc))
 		return -EACCES;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/* stat() on a hidden path has to fail the same way a missing one does. */
+	if (susfs_fuse_hide_ino(inode->i_ino))
+		return -ENOENT;
+#endif
 
 	return fuse_update_get_attr(inode, NULL, stat);
 }

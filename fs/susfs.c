@@ -14,6 +14,8 @@
 #include <linux/fdtable.h>
 #include <linux/statfs.h>
 #include <linux/susfs.h>
+#include <linux/kthread.h>
+#include <linux/delay.h>
 #include "mount.h"
 
 #ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
@@ -890,17 +892,26 @@ struct filename* susfs_get_redirected_path(unsigned long ino) {
 #endif // #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
 
 /* sus_su */
-#ifdef CONFIG_KSU_SUSFS_SUS_SU
-bool susfs_is_sus_su_hooks_enabled __read_mostly = false;
-static int susfs_sus_su_working_mode = 0;
-
-/* Non-kprobe sus_su for 4.14: mark the su inodes with AS_FLAGS_SUS_PATH
- * so the existing sus_path hooks hide them from user app processes. */
+/*
+ * Non-kprobe sus_su for 4.14: mark the su inodes with AS_FLAGS_SUS_PATH so the
+ * existing sus_path hooks hide them from user app processes.
+ *
+ * The marking helpers live outside CONFIG_KSU_SUSFS_SUS_SU on purpose. That
+ * config is not selectable in this tree (no Kconfig entry, absent from .config)
+ * yet the marking itself never depended on it: it resolves each path with
+ * kern_path() and sets the bit directly, so it does not go through
+ * susfs_update_sus_path_inode() and is unaffected by su_compat rewriting
+ * /system/bin/su to /system/bin/sh on the calling thread. Keeping it inside the
+ * dead #ifdef meant an otherwise complete implementation was compiled out.
+ */
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
 static const char *sus_su_paths[] = {
 	"/system/bin/su",
 	"/system/xbin/su",
 	"/system/bin/ksu_susfs",
 	"/debug_ramdisk/ksu/bin/su",
+	/* The manager hands out this one, so it has to be hidden as well. */
+	"/data/adb/ksu/bin/su",
 	NULL,
 };
 
@@ -914,12 +925,17 @@ static void susfs_set_su_inodes_state(unsigned long state)
 		if (kern_path(sus_su_paths[i], LOOKUP_FOLLOW, &p))
 			continue;
 		if (p.dentry && p.dentry->d_inode && p.dentry->d_inode->i_mapping) {
-			if (state)
+			if (state) {
+				spin_lock(&p.dentry->d_inode->i_lock);
 				set_bit(AS_FLAGS_SUS_PATH,
 					&p.dentry->d_inode->i_mapping->flags);
-			else
+				spin_unlock(&p.dentry->d_inode->i_lock);
+			} else {
+				spin_lock(&p.dentry->d_inode->i_lock);
 				clear_bit(AS_FLAGS_SUS_PATH,
 					  &p.dentry->d_inode->i_mapping->flags);
+				spin_unlock(&p.dentry->d_inode->i_lock);
+			}
 		}
 		path_put(&p);
 	}
@@ -932,6 +948,41 @@ void ksu_susfs_enable_sus_su(void) {
 void ksu_susfs_disable_sus_su(void) {
 	susfs_set_su_inodes_state(0);
 }
+
+/*
+ * susfs_init() runs from ksu's device_initcall, where /system is already
+ * mounted but /data usually is not, so /data/adb/ksu/bin/su would be skipped on
+ * the first pass. Retry in the background until every entry resolves, or give
+ * up after a bounded number of attempts.
+ */
+static int susfs_su_hide_thread(void *data)
+{
+	int remaining = 40;
+
+	set_user_nice(current, 19);
+	while (remaining--) {
+		int i, missing = 0;
+
+		susfs_set_su_inodes_state(AS_FLAGS_SUS_PATH);
+		for (i = 0; sus_su_paths[i]; i++) {
+			struct path p;
+
+			if (kern_path(sus_su_paths[i], LOOKUP_FOLLOW, &p))
+				missing++;
+			else
+				path_put(&p);
+		}
+		if (!missing)
+			break;
+		msleep(250);
+	}
+	return 0;
+}
+#endif // CONFIG_KSU_SUSFS_SUS_PATH
+
+#ifdef CONFIG_KSU_SUSFS_SUS_SU
+bool susfs_is_sus_su_hooks_enabled __read_mostly = false;
+static int susfs_sus_su_working_mode = 0;
 
 void susfs_show_sus_su_working_mode(void __user **user_info) {
 	struct st_susfs_sus_su_working_mode info = {0};
@@ -1016,6 +1067,17 @@ void susfs_init(void) {
 #ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
 	spin_lock_init(&susfs_uname_spin_lock);
 	susfs_my_uname_init();
+#endif
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/*
+	 * Mark the su binaries hidden. Done in the kernel rather than from
+	 * userspace because add_sus_path("/system/bin/su") goes through
+	 * susfs_update_sus_path_inode(), whose kern_path() runs on the ksu_susfs
+	 * thread where the vfs_statx hook rewrites the name to /system/bin/sh, so
+	 * that registration fails. Retry on a kthread because /data/adb is not
+	 * mounted yet when this runs.
+	 */
+	kthread_run(susfs_su_hide_thread, NULL, "susfs_su_hide");
 #endif
 	SUSFS_LOGI("susfs is initialized! version: " SUSFS_VERSION " \n");
 }
