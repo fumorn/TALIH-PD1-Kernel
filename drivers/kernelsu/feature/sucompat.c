@@ -296,6 +296,20 @@ static __always_inline void ksu_sucompat_user_common_fs(const char __user **file
 	if (!ksu_is_seccomp_enabled())
 		return;
 
+	/*
+	 * Only an authorized caller may be told that su is really sh.
+	 *
+	 * Without this the rewrite is unconditional, so any app that stats
+	 * /system/bin/su gets a successful answer from vfs_fstatat() and
+	 * concludes a su binary exists, even though a path walk by the same
+	 * caller would fail. Detectors rely on exactly that: stat the path,
+	 * treat success as "present". An unauthorized caller must instead see
+	 * what the filesystem really holds, which is ENOENT because the file
+	 * is marked hidden in the SUS_PATH table.
+	 */
+	if (!ksu_is_uid_granted_root(current_uid().val))
+		return;
+
 	if (!__builtin_strcmp(syscall_name, "sys_faccessat"))
 		write_sulog('a');
 	if (!__builtin_strcmp(syscall_name, "sys_newfstatat"))
@@ -461,6 +475,10 @@ static void ksu_legacy_filename_to_sh(const char __user **filename_user, const c
 		return;
 
 	if (!ksu_legacy_is_su_user(*filename_user))
+		return;
+
+	/* Same rule as the 3.14+ path: only an authorized caller gets the rewrite. */
+	if (!ksu_is_uid_granted_root(current_uid().val))
 		return;
 
 	write_sulog(sulog_sym);

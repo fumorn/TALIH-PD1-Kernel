@@ -113,7 +113,7 @@ static inline bool susfs_uid_is_hidden_uid(uid_t uid)
 }
 
 /*
- * Hiding applies to processes that are not root-authorized.
+ * Hiding applies to every app process, whether or not KernelSU authorized it.
  *
  * The live uid is tested, not only TASK_STRUCT_NON_ROOT_USER_APP_PROC: fs/exec.c
  * sets that flag from the uid at execve() time, so a process that starts as an
@@ -121,19 +121,18 @@ static inline bool susfs_uid_is_hidden_uid(uid_t uid)
  * marked hidden at boot that made a root shell unable to see /system/bin/su even
  * though the file was there.
  *
- * The authorization test is what separates the two audiences. ksu_is_uid_granted_root()
- * returns is_ksu_domain() for uid 0 and the allowlist verdict otherwise, so root in
- * the ksu domain and every allowlisted app keep full visibility while an
- * unauthorized app like a detector sees nothing. susfs_uid_filter still wins for
- * the system uids that need the ROM's own files.
+ * The uid >= 10000 test is what keeps root and the system services out of this.
+ * It is deliberately the only exemption: an allowlisted app still counts as an
+ * app here. Granting root access says the user trusts that app to run privileged
+ * commands, not that the app may enumerate which root tooling is installed, and
+ * a detector that happens to sit on the allowlist would otherwise read every
+ * registered path. susfs_uid_filter covers the system uids that must read the
+ * ROM's own files.
  */
-extern bool ksu_is_uid_granted_root(uid_t uid);
-
 #define SUSFS_HIDE_APPLIES() \
 	(likely(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) && \
 	 unlikely(current_uid().val >= 10000) && \
-	 !susfs_uid_is_hidden_uid(current_uid().val) && \
-	 !ksu_is_uid_granted_root(current_uid().val))
+	 !susfs_uid_is_hidden_uid(current_uid().val))
 
 #define SUSFS_IS_INODE_SUS_MAP(inode) \
 	unlikely(inode && inode->i_mapping && \
