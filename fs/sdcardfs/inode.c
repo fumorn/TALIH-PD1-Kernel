@@ -23,6 +23,11 @@
 #include <linux/ratelimit.h>
 #include <linux/sched/task.h>
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+#include <linux/susfs_def.h>
+extern int susfs_sus_ino_for_filldir64(unsigned long ino);
+#endif
+
 const struct cred *override_fsids(struct sdcardfs_sb_info *sbi,
 		struct sdcardfs_inode_data *data)
 {
@@ -775,6 +780,19 @@ static int sdcardfs_getattr(const struct path *path, struct kstat *stat,
 		dput(parent);
 		return -EACCES;
 	}
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/*
+	 * Keep stat() consistent with lookup(): an inode registered in the SUS_PATH
+	 * table reports ENOENT to non-authorized callers instead of leaking its
+	 * existence through a successful getattr. sdcardfs copies the lower inode
+	 * number when interposing, so dentry->d_inode->i_ino is the registered one.
+	 */
+	if (SUSFS_HIDE_APPLIES() && d_inode(dentry) &&
+	    susfs_sus_ino_for_filldir64(d_inode(dentry)->i_ino)) {
+		dput(parent);
+		return -ENOENT;
+	}
+#endif
 	dput(parent);
 
 	sdcardfs_get_lower_path(dentry, &lower_path);

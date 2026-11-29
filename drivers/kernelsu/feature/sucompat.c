@@ -197,6 +197,15 @@ int ksu_handle_faccessat_kernel(int *dfd, struct filename **filename_ptr, int *m
 	if (likely(memcmp(filename->name, su_path, sizeof(su_path))))
 		return 0;
 
+	/*
+	 * Only an authorized caller gets the su -> sh rewrite. Without this the
+	 * rewrite applies to everyone, so an app that merely calls
+	 * access("/system/bin/su") succeeds and concludes a su binary is present
+	 * even though the path it checks against never gets hidden.
+	 */
+	if (!ksu_is_uid_granted_root(current_uid().val))
+		return 0;
+
 	pr_info("ksu_handle_faccessat: su->sh!\n");
 	memcpy_inline(filename->name, sh_path, sizeof(sh_path));
 	return 0;
@@ -210,6 +219,10 @@ int ksu_handle_stat_kernel(int *dfd, struct filename **filename_ptr, int *flags)
 		return 0;
 
 	if (likely(memcmp(filename->name, su_path, sizeof(su_path))))
+		return 0;
+
+	/* Same reasoning as ksu_handle_faccessat_kernel(). */
+	if (!ksu_is_uid_granted_root(current_uid().val))
 		return 0;
 
 	pr_info("ksu_handle_stat: su->sh!\n");
