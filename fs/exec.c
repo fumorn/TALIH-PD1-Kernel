@@ -1877,7 +1877,8 @@ int do_execveat(int fd, struct filename *filename,
 	struct user_arg_ptr argv = { .ptr.native = __argv };
 	struct user_arg_ptr envp = { .ptr.native = __envp };
 #ifdef CONFIG_KSU_MANUAL_HOOK
-	ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+	if (!(flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH)))
+		ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
 #endif
 	return do_execveat_common(fd, filename, argv, envp, flags);
 }
@@ -1915,7 +1916,8 @@ static int compat_do_execveat(int fd, struct filename *filename,
 		.ptr.compat = __envp,
 	};
 #ifdef CONFIG_KSU_MANUAL_HOOK
-	ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+	if (!(flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH)))
+		ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
 #endif
 	return do_execveat_common(fd, filename, argv, envp, flags);
 }
