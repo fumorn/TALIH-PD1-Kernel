@@ -14,6 +14,20 @@ permissions:
 
 env:
   LINUX_TAG: v6.12.123
+  ARCH: arm64
+  CC: "ccache clang"
+  CLANG_TRIPLE: aarch64-linux-gnu-
+  CROSS_COMPILE: aarch64-linux-gnu-
+  LD: ld.lld
+  AR: llvm-ar
+  NM: llvm-nm
+  OBJCOPY: llvm-objcopy
+  OBJDUMP: llvm-objdump
+  STRIP: llvm-strip
+  CCACHE_DIR: /home/runner/.ccache
+  CCACHE_COMPILERCHECK: content
+  CCACHE_NOHASHDIR: "1"
+  CCACHE_MAXSIZE: 2G
 
 jobs:
   build:
@@ -27,9 +41,18 @@ jobs:
           set -euxo pipefail
           export DEBIAN_FRONTEND=noninteractive
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 libssl-dev flex bison bc
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 libssl-dev flex bison bc ccache
           /usr/lib/llvm-18/bin/clang --version | head -1
           /usr/lib/llvm-18/bin/ld.lld --version | head -1
+          ccache --version | head -1
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-6.12-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-6.12-${{ runner.os }}-
 
       - name: Fetch Linux 6.12.123
         shell: bash
@@ -47,12 +70,13 @@ jobs:
         run: |
           set -euxo pipefail
           export PATH="/usr/lib/llvm-18/bin:$PATH"
-          make ARCH=arm64 LLVM=1 defconfig
+          ccache --zero-stats
+          make defconfig
           scripts/config --enable ARM64_4K_PAGES \
             --enable ARM64_VA_BITS_39 \
             --disable ARM64_VA_BITS_52 \
             --disable DEBUG_INFO_BTF
-          make ARCH=arm64 LLVM=1 olddefconfig
+          make olddefconfig
           grep -E '^CONFIG_ARM64_(4K_PAGES|VA_BITS|VA_BITS_39|VA_BITS_52)|^# CONFIG_DEBUG_INFO_BTF|^CONFIG_LOCALVERSION' .config
 
       - name: Build Image
@@ -61,7 +85,9 @@ jobs:
         run: |
           set -euxo pipefail
           export PATH="/usr/lib/llvm-18/bin:$PATH"
-          make ARCH=arm64 LLVM=1 KBUILD_BUILD_VERSION="${{ github.run_number }}" -j"$(nproc)" Image
+          export CCACHE_LOGFILE="$RUNNER_TEMP/ccache.log"
+          make KBUILD_BUILD_VERSION="${{ github.run_number }}" -j"$(nproc)" Image
+          ccache --show-stats
           test -s arch/arm64/boot/Image
 
       - name: Package build metadata
@@ -76,7 +102,7 @@ jobs:
             echo "Upstream tag: $LINUX_TAG"
             echo "Upstream commit: $(git rev-parse HEAD)"
             echo "Run: $GITHUB_RUN_ID"
-            echo "Kernel release: $(make -s ARCH=arm64 LLVM=1 kernelrelease)"
+            echo "Kernel release: $(make -s kernelrelease)"
             echo "Image SHA256: $(sha256sum arch/arm64/boot/Image | cut -d' ' -f1)"
           } | tee build-metadata.txt
 
