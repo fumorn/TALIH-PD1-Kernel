@@ -334,7 +334,8 @@ bool susfs_is_current_zygote_next_domain(void)
 
 bool susfs_is_current_ksu_domain(void)
 {
-	return unlikely(susfs_current_sid() == susfs_ksu_sid);
+	/* SID 0 means "not initialized"/no label, never the ksu domain. */
+	return unlikely(susfs_ksu_sid && susfs_current_sid() == susfs_ksu_sid);
 }
 
 bool susfs_is_current_init_domain(void)

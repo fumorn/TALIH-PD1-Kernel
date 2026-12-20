@@ -69,24 +69,28 @@
 
 #define TASK_STRUCT_NON_ROOT_USER_APP_PROC BIT(24)
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+extern bool susfs_is_current_ksu_domain(void);
+#endif
+
 /*
  * Whether SUS_PATH / SUS_KSTAT hiding applies to the current task.
  *
- * The task flag alone is not enough. KernelSU sets it on every app uid, and on
- * this device that includes SystemUI (uid 10159, a fixed appId). SystemUI then
- * cannot read
+ * Hiding is scoped by the live uid, not by TASK_STRUCT_NON_ROOT_USER_APP_PROC:
+ * a process that switches to an app uid without exec'ing (setuid/run-as and
+ * similar) never gets that flag and would otherwise bypass every check. Every
+ * uid >= 10000 is an app uid on Android, including secondary users and
+ * isolated processes.
+ *
+ * SystemUI must keep reading the ROM's own permission XML:
  *
  *   /system/system_ext/etc/permissions/LineageParts.xml
  *   /system/system_ext/etc/permissions/LineageSettingsProvider.xml
  *
- * so lineageglobalactions never registers on the binder and every construction
- * of GlobalActionsDialogLite throws:
- *
- *   java.lang.RuntimeException: android.os.RemoteException:
- *       Couldn't get lineageglobalactions on binder
- *
- * which took SystemUI down 175 times before this. Hiding has to be scoped by
- * uid, not by "is this an app".
+ * Otherwise lineageglobalactions never registers on the binder and every
+ * construction of GlobalActionsDialogLite throws, which took SystemUI down
+ * 175 times. The filter compares the appId (uid % 100000), so SystemUI and
+ * uid 1000 are exempt on every user, not only on user 0.
  *
  * Scope note: only the inode-hiding path is filtered. ksu_handle_umount_from_zygote()
  * still runs for these uids, because hiding the KernelSU mounts from SystemUI
@@ -103,10 +107,11 @@ extern int susfs_uid_filter_count;
 
 static inline bool susfs_uid_is_hidden_uid(uid_t uid)
 {
+	uid_t appid = uid % 100000;
 	int i;
 
 	for (i = 0; i < susfs_uid_filter_count; i++) {
-		if (uid >= susfs_uid_filter[i].start && uid <= susfs_uid_filter[i].end)
+		if (appid >= susfs_uid_filter[i].start && appid <= susfs_uid_filter[i].end)
 			return true;
 	}
 	return false;
@@ -115,11 +120,10 @@ static inline bool susfs_uid_is_hidden_uid(uid_t uid)
 /*
  * Hiding applies to every app process, whether or not KernelSU authorized it.
  *
- * The live uid is tested, not only TASK_STRUCT_NON_ROOT_USER_APP_PROC: fs/exec.c
- * sets that flag from the uid at execve() time, so a process that starts as an
- * app and then raises its credentials to root keeps the flag forever. With su
- * marked hidden at boot that made a root shell unable to see /system/bin/su even
- * though the file was there.
+ * The live uid is the only test. TASK_STRUCT_NON_ROOT_USER_APP_PROC is set at
+ * execve() time and is never cleared, so a process that starts as an app and
+ * raises its credentials to root keeps it forever; requiring it also lets a
+ * process that becomes an app uid without a fresh execve() escape the hiding.
  *
  * The uid >= 10000 test is what keeps root and the system services out of this.
  * It is deliberately the only exemption: an allowlisted app still counts as an
@@ -130,8 +134,7 @@ static inline bool susfs_uid_is_hidden_uid(uid_t uid)
  * ROM's own files.
  */
 #define SUSFS_HIDE_APPLIES() \
-	(likely(current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) && \
-	 unlikely(current_uid().val >= 10000) && \
+	(unlikely(current_uid().val >= 10000) && \
 	 !susfs_uid_is_hidden_uid(current_uid().val))
 
 #define SUSFS_IS_INODE_SUS_MAP(inode) \

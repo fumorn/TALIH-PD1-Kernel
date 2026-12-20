@@ -37,9 +37,7 @@
 extern bool susfs_is_current_ksu_domain(void);
 extern bool susfs_is_current_zygote_domain(void);
 
-static DEFINE_IDA(susfs_mnt_id_ida);
 static DEFINE_IDA(susfs_mnt_group_ida);
-static int susfs_mnt_id_start = DEFAULT_SUS_MNT_ID;
 static int susfs_mnt_group_start = DEFAULT_SUS_MNT_GROUP_ID;
 
 #define CL_COPY_MNT_NS BIT(25) /* used by copy_mnt_ns() */
@@ -128,17 +126,19 @@ static inline struct hlist_head *mp_hash(struct dentry *dentry)
 }
 
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-// Our own mnt_alloc_id() that assigns mnt_id starting from DEFAULT_SUS_MNT_ID
+/*
+ * Assign an mnt_id in the SUS range. The same mnt_id_ida is used so ids
+ * cannot collide with normal mounts; start at DEFAULT_SUS_MNT_ID because
+ * proc_namespace/statfs/fdinfo treat ids >= DEFAULT_SUS_MNT_ID as hidden.
+ */
 static int __maybe_unused susfs_mnt_alloc_id(struct mount *mnt)
 {
 	int res;
 
 retry:
-	ida_pre_get(&susfs_mnt_id_ida, GFP_KERNEL);
+	ida_pre_get(&mnt_id_ida, GFP_KERNEL);
 	spin_lock(&mnt_id_lock);
-	res = ida_get_new_above(&susfs_mnt_id_ida, susfs_mnt_id_start, &mnt->mnt_id);
-	if (!res)
-		susfs_mnt_id_start = mnt->mnt_id + 1;
+	res = ida_get_new_above(&mnt_id_ida, DEFAULT_SUS_MNT_ID, &mnt->mnt_id);
 	spin_unlock(&mnt_id_lock);
 	if (res == -EAGAIN)
 		goto retry;
@@ -153,7 +153,22 @@ static int mnt_alloc_id(struct mount *mnt)
 retry:
 	ida_pre_get(&mnt_id_ida, GFP_KERNEL);
 	spin_lock(&mnt_id_lock);
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	/*
+	 * Keep normal mounts below DEFAULT_SUS_MNT_ID so they can never be
+	 * mistaken for a hidden KernelSU/SUS mount. Once the normal range is
+	 * exhausted, recycle ids from 0.
+	 */
+	if (mnt_id_start >= DEFAULT_SUS_MNT_ID)
+		mnt_id_start = 0;
+#endif
 	res = ida_get_new_above(&mnt_id_ida, mnt_id_start, &mnt->mnt_id);
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (!res && mnt->mnt_id >= DEFAULT_SUS_MNT_ID) {
+		ida_remove(&mnt_id_ida, mnt->mnt_id);
+		res = -ENOSPC;
+	}
+#endif
 	if (!res)
 		mnt_id_start = mnt->mnt_id + 1;
 	spin_unlock(&mnt_id_lock);
@@ -168,8 +183,13 @@ static void mnt_free_id(struct mount *mnt)
 	int id = mnt->mnt_id;
 	spin_lock(&mnt_id_lock);
 	ida_remove(&mnt_id_ida, id);
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (id < DEFAULT_SUS_MNT_ID && mnt_id_start > id)
+		mnt_id_start = id;
+#else
 	if (mnt_id_start > id)
 		mnt_id_start = id;
+#endif
 	spin_unlock(&mnt_id_lock);
 }
 
@@ -1100,6 +1120,23 @@ static struct mount *skip_mnt_tree(struct mount *p)
 	return p;
 }
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+static struct mount *susfs_alloc_ksu_vfsmnt(const char *name)
+{
+	struct mount *mnt = alloc_vfsmnt(name);
+
+	if (!mnt)
+		return NULL;
+
+	mnt_free_id(mnt);
+	if (susfs_mnt_alloc_id(mnt)) {
+		free_vfsmnt(mnt);
+		return NULL;
+	}
+	return mnt;
+}
+#endif
+
 struct vfsmount *
 vfs_kern_mount(struct file_system_type *type, int flags, const char *name, void *data)
 {
@@ -1109,7 +1146,14 @@ vfs_kern_mount(struct file_system_type *type, int flags, const char *name, void 
 	if (!type)
 		return ERR_PTR(-ENODEV);
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (susfs_is_current_ksu_domain())
+		mnt = susfs_alloc_ksu_vfsmnt(name);
+	else
+		mnt = alloc_vfsmnt(name);
+#else
 	mnt = alloc_vfsmnt(name);
+#endif
 	if (!mnt)
 		return ERR_PTR(-ENOMEM);
 
@@ -1165,7 +1209,20 @@ static struct mount *clone_mnt(struct mount *old, struct dentry *root,
 	struct mount *mnt;
 	int err;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	/*
+	 * Cloning a hidden mount (bind mounts, mount propagation, mount
+	 * namespaces) must keep it hidden, and a new mount created by a
+	 * ksu-domain process is hidden from apps as well.
+	 */
+	if (old->mnt_id >= DEFAULT_SUS_MNT_ID ||
+	    susfs_is_current_ksu_domain())
+		mnt = susfs_alloc_ksu_vfsmnt(old->mnt_devname);
+	else
+		mnt = alloc_vfsmnt(old->mnt_devname);
+#else
 	mnt = alloc_vfsmnt(old->mnt_devname);
+#endif
 	if (!mnt)
 		return ERR_PTR(-ENOMEM);
 

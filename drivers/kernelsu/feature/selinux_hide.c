@@ -33,6 +33,11 @@
 // enabled by default
 static bool ksu_selinux_hide_enabled __read_mostly = true;
 
+#ifdef CONFIG_KSU_SUSFS
+// both selinuxfs fops hijacks installed
+static bool ksu_selinux_hide_hooks_ok __read_mostly;
+#endif
+
 // selinux_setprocattr handler
 static __always_inline int ksu_hide_setprocattr_inline(const char *name, void *value, size_t size)
 {
@@ -177,15 +182,16 @@ skip_destroy:
 	return selinux_transaction_write_fn(file, buf, size, pos);
 }
 
-static void ksu_init_hook_transaction_ops_write()
+static int ksu_init_hook_transaction_ops_write(void)
 {
 	struct path path;
 	const char *selinux_context = "/sys/fs/selinux/context";
+	int ret = -EINVAL;
 
 	int error = kern_path(selinux_context, LOOKUP_FOLLOW, &path);
 	if (error) {
 		pr_info("selinux_hide: kern_path err: %d\n", error);
-		return;
+		return error;
 	}
 
 	pr_info("selinux_hide: kern_path %s ok!\n", selinux_context);
@@ -206,11 +212,12 @@ static void ksu_init_hook_transaction_ops_write()
 	pr_info("selinux_hide: found transaction_ops->write at 0x%lx \n", (uintptr_t)fops->write);
 	selinux_transaction_write_fn = fops->write;
 
-	int ret = patch_ro_slot((uintptr_t)&fops->write, (uintptr_t)ksu_selinux_transaction_write);
+	ret = patch_ro_slot((uintptr_t)&fops->write, (uintptr_t)ksu_selinux_transaction_write);
 	pr_info("selinux_hide: transaction_ops->write hijack ret: %d\n", ret);
 
 bail_out:
 	path_put(&path);
+	return ret;
 }
 
 // sel_open_handle_status hijack
@@ -224,6 +231,9 @@ extern struct selinux_state selinux_state;
 static struct page *ksu_fake_status_page __read_mostly = nullptr;
 static int ksu_prepare_fake_status_page()
 {
+	if (ksu_fake_status_page)
+		return 0;
+
 	struct page *real_page = ksu_selinux_kernel_status_page();
 	if (!real_page)
 		return -ENOMEM;
@@ -318,15 +328,16 @@ orig_page:
 	return sel_open_handle_status_fn(inode, filp);
 }
 
-static void ksu_init_hook_sel_handle_status_ops_open()
+static int ksu_init_hook_sel_handle_status_ops_open(void)
 {
 	struct path path;
 	const char *selinux_status = "/sys/fs/selinux/status";
+	int ret = -EINVAL;
 
 	int error = kern_path(selinux_status, LOOKUP_FOLLOW, &path);
 	if (error) {
 		pr_info("selinux_hide: kern_path err: %d\n", error);
-		return;
+		return error;
 	}
 	
 	pr_info("selinux_hide: kern_path %s ok!\n", selinux_status);
@@ -348,11 +359,12 @@ static void ksu_init_hook_sel_handle_status_ops_open()
 
 	sel_open_handle_status_fn = fops->open;
 
-	int ret = patch_ro_slot((uintptr_t)&fops->open, (uintptr_t)ksu_sel_open_handle_status);
+	ret = patch_ro_slot((uintptr_t)&fops->open, (uintptr_t)ksu_sel_open_handle_status);
 	pr_info("selinux_hide: sel_handle_status_ops->open hijack ret: %d\n", ret);
 
 bail_out:
 	path_put(&path);
+	return ret;
 }
 
 // init kthread
@@ -419,17 +431,20 @@ page_ok:
 		pr_warn("selinux_hide: fake status not ready\n");
 	}
 #endif
-	ksu_init_hook_sel_handle_status_ops_open();
-	ksu_init_hook_transaction_ops_write();
+	int open_ret = ksu_init_hook_sel_handle_status_ops_open();
+	int write_ret = ksu_init_hook_transaction_ops_write();
+	pr_info("selinux_hide: hooks open=%d write=%d\n", open_ret, write_ret);
 
+#ifdef CONFIG_KSU_SUSFS
 	/*
 	 * ksu_selinux_hide_running gates the kernel side status/context/access
-	 * spoof.  The SUSFS branch above used to set it only when fake_status was
-	 * present, which never held here; set it whenever both the feature and the
-	 * hijacks are in place.
+	 * spoof. Only set it when the feature is enabled, the fake status page
+	 * exists and both selinuxfs hijacks were installed.
 	 */
-	if (ksu_selinux_hide_enabled)
-		ksu_selinux_hide_running = true;
+	ksu_selinux_hide_hooks_ok = !open_ret && !write_ret;
+	ksu_selinux_hide_running = ksu_selinux_hide_enabled &&
+				    ksu_selinux_hide_hooks_ok && !!fake_status;
+#endif
 
 	// selinux_setprocattr hook init is on lsm.
 	
@@ -462,7 +477,8 @@ static int selinux_hide_feature_set(u64 value)
 
 #ifdef CONFIG_KSU_SUSFS
 	// kernel-side status/context/access spoof follows this flag
-	ksu_selinux_hide_running = ksu_selinux_hide_enabled && !!fake_status;
+	ksu_selinux_hide_running = ksu_selinux_hide_enabled &&
+				    ksu_selinux_hide_hooks_ok && !!fake_status;
 #endif
 
 	return ret;
@@ -499,4 +515,3 @@ void __exit ksu_selinux_hide_exit()
 #endif
 	ksu_unregister_feature_handler(KSU_FEATURE_SELINUX_HIDE);
 }
-

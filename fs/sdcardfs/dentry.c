@@ -21,6 +21,11 @@
 #include "sdcardfs.h"
 #include "linux/ctype.h"
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+#include <linux/susfs_def.h>
+extern int susfs_sus_ino_for_filldir64(unsigned long ino);
+#endif
+
 /*
  * returns: -ERRNO if error (returned to user)
  *          0: tell VFS to invalidate dentry
@@ -39,6 +44,18 @@ static int sdcardfs_d_revalidate(struct dentry *dentry, unsigned int flags)
 
 	if (flags & LOOKUP_RCU)
 		return -ECHILD;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/*
+	 * Invalidate a dentry that was cached before its inode was registered,
+	 * so the next lookup goes back through sdcardfs_lookup() and fails.
+	 */
+	if (SUSFS_HIDE_APPLIES() && d_inode(dentry) &&
+	    susfs_sus_ino_for_filldir64(d_inode(dentry)->i_ino)) {
+		d_drop(dentry);
+		return 0;
+	}
+#endif
 
 	spin_lock(&dentry->d_lock);
 	if (IS_ROOT(dentry)) {
@@ -193,4 +210,3 @@ const struct dentry_operations sdcardfs_ci_dops = {
 	.d_compare	= sdcardfs_cmp_ci,
 	.d_canonical_path = sdcardfs_canonical_path,
 };
-

@@ -11,6 +11,7 @@
 #include <linux/compat.h>
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 #include <linux/susfs_def.h>
+#include "mount.h"
 #endif
 #include "internal.h"
 
@@ -72,11 +73,35 @@ static int statfs_by_dentry(struct dentry *dentry, struct kstatfs *buf)
 
 int vfs_statfs(const struct path *path, struct kstatfs *buf)
 {
+	struct dentry *dentry = path->dentry;
+	struct vfsmount *mnt = path->mnt;
 	int error;
 
-	error = statfs_by_dentry(path->dentry, buf);
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	/*
+	 * A file opened through a hidden KernelSU/SUS mount must report the
+	 * nearest visible parent's filesystem, matching /proc/self/mountinfo
+	 * (which no longer lists the hidden mount). Walk up while the mount id
+	 * is in the SUS range and stop if the chain reaches an unattached mount
+	 * that is its own parent.
+	 */
+	if (!susfs_is_current_ksu_domain() &&
+	    real_mount(mnt)->mnt_id >= DEFAULT_SUS_MNT_ID) {
+		struct mount *real = real_mount(mnt);
+
+		while (real->mnt_id >= DEFAULT_SUS_MNT_ID &&
+		       real->mnt_parent != real)
+			real = real->mnt_parent;
+		if (real->mnt_id < DEFAULT_SUS_MNT_ID) {
+			dentry = real->mnt.mnt_root;
+			mnt = &real->mnt;
+		}
+	}
+#endif
+
+	error = statfs_by_dentry(dentry, buf);
 	if (!error)
-		buf->f_flags = calculate_f_flags(path->mnt);
+		buf->f_flags = calculate_f_flags(mnt);
 	return error;
 }
 EXPORT_SYMBOL(vfs_statfs);

@@ -29,8 +29,8 @@ static spinlock_t susfs_spin_lock;
  * SUSFS_HIDE_APPLIES() in susfs_def.h for why SystemUI is on this by default.
  */
 struct susfs_uid_filter_entry susfs_uid_filter[SUSFS_UID_FILTER_MAX] = {
-	{ 1000,  1000  },	/* system: framework services */
-	{ 10159, 10159 },	/* com.android.systemui, appId fixed at install */
+	{ 1000,  1000  },	/* appId of system: framework services, all users */
+	{ 10159, 10159 },	/* appId of com.android.systemui, all users */
 };
 int susfs_uid_filter_count = 2;
 EXPORT_SYMBOL(susfs_uid_filter);
@@ -50,12 +50,40 @@ bool susfs_is_log_enabled __read_mostly = true;
 /* sus_path */
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 static DEFINE_HASHTABLE(SUS_PATH_HLIST, 10);
+
+/*
+ * Paths that expose the su entry point. These must be resolved without
+ * following the final symlink: /data/adb/ksu/bin/su is normally a symlink to
+ * ksud, and marking ksud itself would make the sucompat execve() rewrite
+ * (which targets KSUD_PATH) resolve to ENOENT.
+ */
+static const char *sus_su_paths[] = {
+	"/system/bin/su",
+	"/system/xbin/su",
+	"/system/bin/ksu_susfs",
+	"/debug_ramdisk/ksu/bin/su",
+	"/data/adb/ksu/bin/su",
+	NULL,
+};
+
+static bool susfs_is_su_path(const char *path)
+{
+	int i;
+
+	for (i = 0; sus_su_paths[i]; i++) {
+		if (!strcmp(path, sus_su_paths[i]))
+			return true;
+	}
+	return false;
+}
+
 static int susfs_update_sus_path_inode(char *target_pathname, unsigned long *out_ino) {
 	struct path p;
 	struct inode *inode = NULL;
 	const char *dev_type;
+	int path_flags = susfs_is_su_path(target_pathname) ? 0 : LOOKUP_FOLLOW;
 
-	if (kern_path(target_pathname, LOOKUP_FOLLOW, &p)) {
+	if (kern_path(target_pathname, path_flags, &p)) {
 		SUSFS_LOGE("Failed opening file '%s'\n", target_pathname);
 		return 1;
 	}
@@ -131,6 +159,7 @@ int susfs_add_sus_path(struct st_susfs_sus_path* __user user_info) {
 
 	strncpy(new_entry->target_pathname, info.target_pathname, SUSFS_MAX_LEN_PATHNAME-1);
 	new_entry->target_pathname[SUSFS_MAX_LEN_PATHNAME - 1] = '\0';
+	new_entry->from_su_marker = false;
 
 	/* Resolve first: it flags the inode and tells us its ino. */
 	if (susfs_update_sus_path_inode(new_entry->target_pathname,
@@ -155,11 +184,85 @@ int susfs_add_sus_path(struct st_susfs_sus_path* __user user_info) {
 int susfs_sus_ino_for_filldir64(unsigned long ino) {
 	struct st_susfs_sus_path_hlist *entry;
 
+	/*
+	 * The lookup is keyed by inode number only. FUSE and sdcardfs derive
+	 * their inode numbers from the lower filesystem (/data/media), so a
+	 * path registered there has to hide the same ino in the /sdcard view.
+	 * The tradeoff is that an unrelated filesystem reusing the same ino
+	 * can also be hidden; registration is limited to paths that should
+	 * be hidden in every view.
+	 */
+	spin_lock(&susfs_spin_lock);
 	hash_for_each_possible(SUS_PATH_HLIST, entry, node, ino) {
-		if (entry->target_ino == ino)
+		if (entry->target_ino == ino) {
+			spin_unlock(&susfs_spin_lock);
 			return 1;
+		}
 	}
+	spin_unlock(&susfs_spin_lock);
 	return 0;
+}
+
+static void susfs_hlist_add_su_entry(unsigned long ino, const char *path)
+{
+	struct st_susfs_sus_path_hlist *entry, *tmp_entry;
+	struct hlist_node *tmp_node;
+	int bkt;
+
+	entry = kmalloc(sizeof(*entry), GFP_KERNEL);
+	if (!entry)
+		return;
+
+	entry->target_ino = ino;
+	strncpy(entry->target_pathname, path, SUSFS_MAX_LEN_PATHNAME - 1);
+	entry->target_pathname[SUSFS_MAX_LEN_PATHNAME - 1] = '\0';
+	entry->from_su_marker = true;
+
+	spin_lock(&susfs_spin_lock);
+	hash_for_each_safe(SUS_PATH_HLIST, bkt, tmp_node, tmp_entry, node) {
+		if (!strcmp(tmp_entry->target_pathname, path)) {
+			spin_unlock(&susfs_spin_lock);
+			kfree(entry);
+			return;
+		}
+	}
+	hash_add(SUS_PATH_HLIST, &entry->node, entry->target_ino);
+	spin_unlock(&susfs_spin_lock);
+}
+
+static bool susfs_hlist_has_foreign_path(const char *path)
+{
+	struct st_susfs_sus_path_hlist *entry;
+	int bkt;
+	bool found = false;
+
+	spin_lock(&susfs_spin_lock);
+	hash_for_each(SUS_PATH_HLIST, bkt, entry, node) {
+		if (!entry->from_su_marker &&
+		    !strcmp(entry->target_pathname, path)) {
+			found = true;
+			break;
+		}
+	}
+	spin_unlock(&susfs_spin_lock);
+	return found;
+}
+
+static void susfs_hlist_remove_su_entries(const char *path)
+{
+	struct st_susfs_sus_path_hlist *entry;
+	struct hlist_node *tmp_node;
+	int bkt;
+
+	spin_lock(&susfs_spin_lock);
+	hash_for_each_safe(SUS_PATH_HLIST, bkt, tmp_node, entry, node) {
+		if (entry->from_su_marker &&
+		    !strcmp(entry->target_pathname, path)) {
+			hash_del(&entry->node);
+			kfree(entry);
+		}
+	}
+	spin_unlock(&susfs_spin_lock);
 }
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 
@@ -898,81 +1001,73 @@ struct filename* susfs_get_redirected_path(unsigned long ino) {
  *
  * The marking helpers live outside CONFIG_KSU_SUSFS_SUS_SU on purpose. That
  * config is not selectable in this tree (no Kconfig entry, absent from .config)
- * yet the marking itself never depended on it: it resolves each path with
- * kern_path() and sets the bit directly, so it does not go through
- * susfs_update_sus_path_inode() and is unaffected by su_compat rewriting
- * /system/bin/su to /system/bin/sh on the calling thread. Keeping it inside the
- * dead #ifdef meant an otherwise complete implementation was compiled out.
+ * yet the marking itself never depended on it. Each path is resolved without
+ * following symlinks, marked in its inode and also added to SUS_PATH_HLIST so
+ * getdents hides the same names that lookup does.
  */
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-static const char *sus_su_paths[] = {
-	"/system/bin/su",
-	"/system/xbin/su",
-	"/system/bin/ksu_susfs",
-	"/debug_ramdisk/ksu/bin/su",
-	/* The manager hands out this one, so it has to be hidden as well. */
-	"/data/adb/ksu/bin/su",
-	NULL,
-};
-
-static void susfs_set_su_inodes_state(unsigned long state)
+static bool susfs_set_su_path_state(const char *path, bool enable)
 {
-	int i;
+	struct path p;
+	struct inode *inode;
+	bool ok = false;
+
+	if (kern_path(path, 0, &p))
+		return false;
+
+	inode = d_inode(p.dentry);
+	if (inode && inode->i_mapping) {
+		if (enable) {
+			spin_lock(&inode->i_lock);
+			set_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags);
+			spin_unlock(&inode->i_lock);
+			susfs_hlist_add_su_entry(inode->i_ino, path);
+		} else {
+			if (!susfs_hlist_has_foreign_path(path)) {
+				spin_lock(&inode->i_lock);
+				clear_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags);
+				spin_unlock(&inode->i_lock);
+			}
+			susfs_hlist_remove_su_entries(path);
+		}
+		ok = true;
+	}
+	path_put(&p);
+	return ok;
+}
+
+static int susfs_set_su_inodes_state(bool enable)
+{
+	int i, missing = 0;
 
 	for (i = 0; sus_su_paths[i]; i++) {
-		struct path p;
-
-		if (kern_path(sus_su_paths[i], LOOKUP_FOLLOW, &p))
-			continue;
-		if (p.dentry && p.dentry->d_inode && p.dentry->d_inode->i_mapping) {
-			if (state) {
-				spin_lock(&p.dentry->d_inode->i_lock);
-				set_bit(AS_FLAGS_SUS_PATH,
-					&p.dentry->d_inode->i_mapping->flags);
-				spin_unlock(&p.dentry->d_inode->i_lock);
-			} else {
-				spin_lock(&p.dentry->d_inode->i_lock);
-				clear_bit(AS_FLAGS_SUS_PATH,
-					  &p.dentry->d_inode->i_mapping->flags);
-				spin_unlock(&p.dentry->d_inode->i_lock);
-			}
-		}
-		path_put(&p);
+		if (!susfs_set_su_path_state(sus_su_paths[i], enable))
+			missing++;
 	}
+	return missing;
 }
 
 void ksu_susfs_enable_sus_su(void) {
-	susfs_set_su_inodes_state(AS_FLAGS_SUS_PATH);
+	susfs_set_su_inodes_state(true);
 }
 
 void ksu_susfs_disable_sus_su(void) {
-	susfs_set_su_inodes_state(0);
+	susfs_set_su_inodes_state(false);
 }
 
 /*
  * susfs_init() runs from ksu's device_initcall, where /system is already
  * mounted but /data usually is not, so /data/adb/ksu/bin/su would be skipped on
- * the first pass. Retry in the background until every entry resolves, or give
- * up after a bounded number of attempts.
+ * the first pass. Retry for up to 60 seconds, long enough for late /data
+ * mounts and for ksud to create /data/adb/ksu/bin/su.
  */
 static int susfs_su_hide_thread(void *data)
 {
-	int remaining = 40;
+	int remaining = 240;
 
 	set_user_nice(current, 19);
 	while (remaining--) {
-		int i, missing = 0;
-
-		susfs_set_su_inodes_state(AS_FLAGS_SUS_PATH);
-		for (i = 0; sus_su_paths[i]; i++) {
-			struct path p;
-
-			if (kern_path(sus_su_paths[i], LOOKUP_FOLLOW, &p))
-				missing++;
-			else
-				path_put(&p);
-		}
-		if (!missing)
+		if (!susfs_set_su_inodes_state(true))
 			break;
 		msleep(250);
 	}
@@ -1070,12 +1165,9 @@ void susfs_init(void) {
 #endif
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 	/*
-	 * Mark the su binaries hidden. Done in the kernel rather than from
-	 * userspace because add_sus_path("/system/bin/su") goes through
-	 * susfs_update_sus_path_inode(), whose kern_path() runs on the ksu_susfs
-	 * thread where the vfs_statx hook rewrites the name to /system/bin/sh, so
-	 * that registration fails. Retry on a kthread because /data/adb is not
-	 * mounted yet when this runs.
+	 * Mark the su entry points hidden at boot. The thread resolves each path
+	 * without following symlinks and retries while /data/adb is still coming
+	 * up, so a late-mounted /data/adb/ksu/bin/su is still covered.
 	 */
 	kthread_run(susfs_su_hide_thread, NULL, "susfs_su_hide");
 #endif

@@ -38,8 +38,6 @@ bool ksu_su_compat_enabled __read_mostly = true;
 #define ksu_su_compat_set(on)	WRITE_ONCE(ksu_su_compat_enabled, (on))
 #endif
 
-static const char su_path[] = SU_PATH;
-static const char sh_path[] = SH_PATH;
 static const char ksud_path[] = KSUD_PATH;
 #else
 static bool ksu_su_compat_enabled __read_mostly = true;
@@ -127,6 +125,25 @@ static int ksu_handle_execveat_init(struct filename *filename, struct user_arg_p
 	return ret;
 }
 
+static const char * const su_compat_paths[] = {
+	SU_PATH,
+	"/system/xbin/su",
+	"/data/adb/ksu/bin/su",
+	"/debug_ramdisk/ksu/bin/su",
+	NULL,
+};
+
+static bool ksu_filename_is_su(const char *name)
+{
+	int i;
+
+	for (i = 0; su_compat_paths[i]; i++) {
+		if (!strcmp(name, su_compat_paths[i]))
+			return true;
+	}
+	return false;
+}
+
 int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 				 void *argv_user, void *envp_user, int *flags)
 {
@@ -147,7 +164,10 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 	if (likely(!__ksu_is_allow_uid_for_current(current_uid().val)))
 		return -EINVAL;
 
-	if (likely(memcmp(filename->name, su_path, sizeof(su_path))))
+	if (!ksu_su_compat_active())
+		return -EINVAL;
+
+	if (likely(!ksu_filename_is_su(filename->name)))
 		return -EINVAL;
 
 	ret = escape_with_root_profile();
@@ -181,56 +201,6 @@ int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, voi
 }
 
 /*
- * Kernel-filename variant, for call sites that already hold a struct
- * filename (do_filp_open and friends). Kept under a distinct name so the
- * plain ksu_handle_faccessat/ksu_handle_stat names can stay on the
- * user-pointer ABI that the syscall entry points in fs/stat.c and
- * fs/open.c actually pass, which is what this tree wires up.
- */
-int ksu_handle_faccessat_kernel(int *dfd, struct filename **filename_ptr, int *mode, int *__unused_flags)
-{
-	struct filename *filename = *filename_ptr;
-
-	if (unlikely(IS_ERR(filename) || filename->name == NULL))
-		return 0;
-
-	if (likely(memcmp(filename->name, su_path, sizeof(su_path))))
-		return 0;
-
-	/*
-	 * Only an authorized caller gets the su -> sh rewrite. Without this the
-	 * rewrite applies to everyone, so an app that merely calls
-	 * access("/system/bin/su") succeeds and concludes a su binary is present
-	 * even though the path it checks against never gets hidden.
-	 */
-	if (!ksu_is_uid_granted_root(current_uid().val))
-		return 0;
-
-	pr_info("ksu_handle_faccessat: su->sh!\n");
-	memcpy_inline(filename->name, sh_path, sizeof(sh_path));
-	return 0;
-}
-
-int ksu_handle_stat_kernel(int *dfd, struct filename **filename_ptr, int *flags)
-{
-	struct filename *filename = *filename_ptr;
-
-	if (unlikely(IS_ERR(filename) || filename->name == NULL))
-		return 0;
-
-	if (likely(memcmp(filename->name, su_path, sizeof(su_path))))
-		return 0;
-
-	/* Same reasoning as ksu_handle_faccessat_kernel(). */
-	if (!ksu_is_uid_granted_root(current_uid().val))
-		return 0;
-
-	pr_info("ksu_handle_stat: su->sh!\n");
-	memcpy_inline(filename->name, sh_path, sizeof(sh_path));
-	return 0;
-}
-
-/*
  * User-pointer variants.
  *
  * The syscall entry points this tree hooks (SYSCALL_DEFINE4(newfstatat) and
@@ -253,8 +223,9 @@ int ksu_handle_stat_kernel(int *dfd, struct filename **filename_ptr, int *flags)
  */
 static __always_inline bool ksu_fs_user_path_is_su(const char __user **filename_user)
 {
-	char buf[16] = { 0 };
+	char buf[64] = { 0 };
 	const char __user *name;
+	long len;
 
 	if (!filename_user)
 		return false;
@@ -263,11 +234,13 @@ static __always_inline bool ksu_fs_user_path_is_su(const char __user **filename_
 	if (!name)
 		return false;
 
-	if (copy_from_user(buf, (const void __user *)untagged_addr((unsigned long)name),
-			   sizeof(SU_PATH)))
+	len = strncpy_from_user(buf, (const void __user *)untagged_addr((unsigned long)name),
+				sizeof(buf) - 1);
+	if (len < 0)
 		return false;
+	buf[len] = '\0';
 
-	return !strcmp(buf, SU_PATH);
+	return ksu_filename_is_su(buf);
 }
 
 static __always_inline void ksu_sucompat_user_common_fs(const char __user **filename_user,
@@ -283,17 +256,15 @@ static __always_inline void ksu_sucompat_user_common_fs(const char __user **file
 		return;
 
 	/*
-	 * Internal kernel callers must see the real path.
+	 * Root threads must see the real path. They are not ordinary apps
+	 * trying to invoke su, and ksu_susfs itself runs as root.
 	 *
-	 * susfs_update_sus_path_inode() resolves a target with kern_path() while
-	 * running on the calling thread, and that resolution goes through the same
-	 * vfs_statx hook. Rewriting it to /system/bin/sh made the sus_path
-	 * registration of /system/bin/su fail with "Failed opening file", and
-	 * silently tagged sh's inode instead. ksu / root threads are not ordinary
-	 * apps trying to invoke su, so leave them alone and fall through to the
-	 * original path.
+	 * Seccomp must not be used to identify internal callers: KernelSU
+	 * disables seccomp for the manager and for allowlisted apps, so a
+	 * seccomp check skipped the rewrite for exactly the callers that are
+	 * allowed to run su.
 	 */
-	if (!ksu_is_seccomp_enabled())
+	if (unlikely(current_uid().val == 0))
 		return;
 
 	/*

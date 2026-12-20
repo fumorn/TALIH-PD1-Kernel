@@ -1189,6 +1189,16 @@ static int fuse_permission(struct inode *inode, int mask)
 	bool refreshed = false;
 	int err = 0;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/*
+	 * A dentry cached before the inode was registered can still reach the
+	 * inode without fuse_lookup() or fuse_getattr(). Refuse permission here
+	 * so open/exec/access all see ENOENT for hidden entries.
+	 */
+	if (susfs_fuse_hide_ino(inode->i_ino))
+		return -ENOENT;
+#endif
+
 	if (!fuse_allow_current_process(fc))
 		return -EACCES;
 
@@ -1389,6 +1399,9 @@ static int parse_dirplusfile(char *buf, size_t nbytes, struct file *file,
 	size_t reclen;
 	int over = 0;
 	int ret;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	bool hidden;
+#endif
 
 	while (nbytes >= FUSE_NAME_OFFSET_DIRENTPLUS) {
 		direntplus = (struct fuse_direntplus *) buf;
@@ -1402,6 +1415,9 @@ static int parse_dirplusfile(char *buf, size_t nbytes, struct file *file,
 		if (memchr(dirent->name, '/', dirent->namelen) != NULL)
 			return -EIO;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		hidden = susfs_fuse_hide_ino(dirent->ino);
+#endif
 		if (!over) {
 			/* We fill entries into dstbuf only as much as
 			   it can hold. But we still continue iterating
@@ -1410,28 +1426,43 @@ static int parse_dirplusfile(char *buf, size_t nbytes, struct file *file,
 			   which we did not link.
 			*/
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-			/*
-			 * A hidden entry must not be reported, but its
-			 * direntplus record still carries nodeid that the
-			 * fuse_direntplus_link() call below has to account
-			 * for. Suppress only the dir_emit() and keep the
-			 * rest of the loop untouched.
-			 */
-			if (!susfs_fuse_hide_ino(dirent->ino)) {
+			if (hidden) {
+				ctx->pos = dirent->off;
+			} else {
 				over = !dir_emit(ctx, dirent->name,
 						 dirent->namelen, dirent->ino,
 						 dirent->type);
+				if (!over)
+					ctx->pos = dirent->off;
 			}
 #else
 			over = !dir_emit(ctx, dirent->name, dirent->namelen,
 				       dirent->ino, dirent->type);
-#endif
 			if (!over)
 				ctx->pos = dirent->off;
+#endif
 		}
 
 		buf += reclen;
 		nbytes -= reclen;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		if (hidden) {
+			/*
+			 * Do not link a hidden entry into the dcache: doing so
+			 * would let a later lookup_fast() succeed without going
+			 * through fuse_lookup()/fuse_getattr(). The server still
+			 * counted one lookup for this direntplus record, so send
+			 * the matching FORGET. Dot entries are never linked.
+			 */
+			if (direntplus->entry_out.nodeid &&
+			    !(dirent->namelen == 1 && dirent->name[0] == '.') &&
+			    !(dirent->namelen == 2 && dirent->name[0] == '.' &&
+			      dirent->name[1] == '.'))
+				fuse_force_forget(file, direntplus->entry_out.nodeid);
+			continue;
+		}
+#endif
 
 		ret = fuse_direntplus_link(file, direntplus, attr_version);
 		if (ret)

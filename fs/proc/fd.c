@@ -12,8 +12,10 @@
 #include <linux/fs.h>
 
 #include <linux/proc_fs.h>
-#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+#if defined(CONFIG_KSU_SUSFS_SUS_KSTAT) || defined(CONFIG_KSU_SUSFS_SUS_MOUNT)
 #include <linux/susfs_def.h>
+#endif
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 extern bool susfs_is_inode_sus_kstat(struct inode *inode);
 #endif
 
@@ -57,9 +59,24 @@ static int seq_show(struct seq_file *m, void *v)
 	if (ret)
 		return ret;
 
-	seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\n",
-		   (long long)file->f_pos, f_flags,
-		   real_mount(file->f_path.mnt)->mnt_id);
+	{
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+		struct mount *mnt = real_mount(file->f_path.mnt);
+
+		if (!susfs_is_current_ksu_domain() &&
+		    mnt->mnt_id >= DEFAULT_SUS_MNT_ID) {
+			while (mnt->mnt_id >= DEFAULT_SUS_MNT_ID &&
+			       mnt->mnt_parent != mnt)
+				mnt = mnt->mnt_parent;
+		}
+		seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\n",
+			   (long long)file->f_pos, f_flags, mnt->mnt_id);
+#else
+		seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\n",
+			   (long long)file->f_pos, f_flags,
+			   real_mount(file->f_path.mnt)->mnt_id);
+#endif
+	}
 
 	show_fd_locks(m, file, files);
 	if (seq_has_overflowed(m))

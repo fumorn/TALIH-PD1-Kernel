@@ -88,6 +88,39 @@ static inline void mangle(struct seq_file *m, const char *s)
 	seq_escape(m, s, " \t\n\\");
 }
 
+static inline bool susfs_mount_hidden(struct mount *r)
+{
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	/*
+	 * Match upstream SUSFS: only the su/ksu domain keeps seeing its own
+	 * mounts. A su shell that unshares a mount namespace gets high ids on
+	 * every cloned mount, so filtering it by uid would either leak the
+	 * app view into system_server or hide everything from su.
+	 */
+	if (susfs_is_current_ksu_domain())
+		return false;
+	return unlikely(r->mnt_id >= DEFAULT_SUS_MNT_ID);
+#else
+	return false;
+#endif
+}
+
+static inline int susfs_mount_parent_id(struct mount *r)
+{
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	struct mount *parent = r->mnt_parent;
+
+	if (!susfs_is_current_ksu_domain()) {
+		while (parent->mnt_id >= DEFAULT_SUS_MNT_ID &&
+		       parent->mnt_parent != parent)
+			parent = parent->mnt_parent;
+	}
+	return parent->mnt_id;
+#else
+	return r->mnt_parent->mnt_id;
+#endif
+}
+
 static void show_type(struct seq_file *m, struct super_block *sb)
 {
 	mangle(m, sb->s_type->name);
@@ -105,10 +138,8 @@ static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
 	struct super_block *sb = mnt_path.dentry->d_sb;
 	int err;
 
-#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-	if (unlikely(r->mnt_id >= DEFAULT_SUS_MNT_ID))
+	if (susfs_mount_hidden(r))
 		return 0;
-#endif
 
 	if (sb->s_op->show_devname) {
 		err = sb->s_op->show_devname(m, mnt_path.dentry);
@@ -146,12 +177,10 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 	struct path mnt_path = { .dentry = mnt->mnt_root, .mnt = mnt };
 	int err;
 
-#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-	if (unlikely(r->mnt_id >= DEFAULT_SUS_MNT_ID))
+	if (susfs_mount_hidden(r))
 		return 0;
-#endif
 
-	seq_printf(m, "%i %i %u:%u ", r->mnt_id, r->mnt_parent->mnt_id,
+	seq_printf(m, "%i %i %u:%u ", r->mnt_id, susfs_mount_parent_id(r),
 		   MAJOR(sb->s_dev), MINOR(sb->s_dev));
 	if (sb->s_op->show_path) {
 		err = sb->s_op->show_path(m, mnt->mnt_root);
@@ -215,10 +244,8 @@ static int show_vfsstat(struct seq_file *m, struct vfsmount *mnt)
 	struct super_block *sb = mnt_path.dentry->d_sb;
 	int err;
 
-#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-	if (unlikely(r->mnt_id >= DEFAULT_SUS_MNT_ID))
+	if (susfs_mount_hidden(r))
 		return 0;
-#endif
 
 	/* device */
 	if (sb->s_op->show_devname) {

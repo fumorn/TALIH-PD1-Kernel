@@ -24,26 +24,6 @@
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 #include <linux/susfs_def.h>
 extern int susfs_sus_ino_for_filldir64(unsigned long ino);
-
-/*
- * /storage/emulated/0/Android/data is a separate sdcardfs mount layered on top
- * of the lower /data/media, so a lookup here never reaches the fuse hooks: the
- * fuse mount only covers the rest of the tree. The generic getdents filter in
- * fs/readdir.c already hides registered inodes from directory listings, but a
- * caller that knows the package name can still stat the directory directly and
- * hit this lookup. Answer -ENOENT for those callers so both views agree.
- *
- * sdcardfs assigns inode->i_ino = lower_inode->i_ino when it interposes, so the
- * number compared here is the same one sus_path.txt recorded for the ext4 file.
- */
-static __always_inline bool susfs_sdcardfs_hide_dentry(struct dentry *dentry)
-{
-	if (!SUSFS_HIDE_APPLIES())
-		return false;
-	if (!dentry || !d_inode(dentry))
-		return false;
-	return susfs_sus_ino_for_filldir64(d_inode(dentry)->i_ino) != 0;
-}
 #endif
 
 /* The dentry cache is just so we have properly sized dentries */
@@ -201,6 +181,19 @@ static struct dentry *__sdcardfs_interpose(struct dentry *dentry,
 
 	lower_inode = d_inode(lower_path->dentry);
 	lower_sb = sdcardfs_lower_super(sb);
+
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/*
+	 * Refuse the lookup before d_splice_alias() installs a positive dentry.
+	 * Hiding it after splicing left the positive dentry in the dcache, so a
+	 * later lookup_fast() skipped this check and open/access succeeded.
+	 */
+	if (lower_inode && SUSFS_HIDE_APPLIES() &&
+	    susfs_sus_ino_for_filldir64(lower_inode->i_ino)) {
+		ret_dentry = ERR_PTR(-ENOENT);
+		goto out;
+	}
+#endif
 
 	/* check that the lower file system didn't cross a mount point */
 	if (lower_inode->i_sb != lower_sb) {
@@ -479,19 +472,6 @@ struct dentry *sdcardfs_lookup(struct inode *dir, struct dentry *dentry,
 		get_derived_permission(parent, dentry);
 		fixup_tmp_permissions(d_inode(dentry));
 		fixup_lower_ownership(dentry, dentry->d_name.name);
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-		/*
-		 * A registered inode must look absent, not unreadable, or the
-		 * caller can tell it exists. The dentry stays in cache as
-		 * positive but every lookup of it fails, so a later re-lookup by
-		 * a root or allowlisted caller still succeeds once the check
-		 * goes the other way.
-		 */
-		if (susfs_sdcardfs_hide_dentry(dentry)) {
-			ret = ERR_PTR(-ENOENT);
-			goto out;
-		}
-#endif
 	}
 	/* update parent directory's atime */
 	fsstack_copy_attr_atime(d_inode(parent),
