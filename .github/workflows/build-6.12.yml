@@ -1,0 +1,93 @@
+name: Build Linux 6.12 arm64 Image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/6.12]
+
+concurrency:
+  group: build-6.12-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LINUX_TAG: v6.12.123
+
+jobs:
+  build:
+    name: Build Linux 6.12 arm64 Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 libssl-dev flex bison bc
+          /usr/lib/llvm-18/bin/clang --version | head -1
+          /usr/lib/llvm-18/bin/ld.lld --version | head -1
+
+      - name: Fetch Linux 6.12.123
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 --branch "$LINUX_TAG" https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git linux-6.12
+          cd linux-6.12
+          git switch -c port/6.12
+          git log --oneline -1
+          make kernelversion
+
+      - name: Configure 6.12
+        working-directory: linux-6.12
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          make ARCH=arm64 LLVM=1 defconfig
+          scripts/config --enable ARM64_4K_PAGES \
+            --enable ARM64_VA_BITS_39 \
+            --disable ARM64_VA_BITS_52 \
+            --disable DEBUG_INFO_BTF
+          make ARCH=arm64 LLVM=1 olddefconfig
+          grep -E '^CONFIG_ARM64_(4K_PAGES|VA_BITS|VA_BITS_39|VA_BITS_52)|^# CONFIG_DEBUG_INFO_BTF|^CONFIG_LOCALVERSION' .config
+
+      - name: Build Image
+        working-directory: linux-6.12
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          make ARCH=arm64 LLVM=1 KBUILD_BUILD_VERSION="${{ github.run_number }}" -j"$(nproc)" Image
+          test -s arch/arm64/boot/Image
+
+      - name: Package build metadata
+        working-directory: linux-6.12
+        shell: bash
+        run: |
+          set -euxo pipefail
+          {
+            echo "Repository: $GITHUB_REPOSITORY"
+            echo "Workflow ref: $GITHUB_REF"
+            echo "Workflow commit: $GITHUB_SHA"
+            echo "Upstream tag: $LINUX_TAG"
+            echo "Upstream commit: $(git rev-parse HEAD)"
+            echo "Run: $GITHUB_RUN_ID"
+            echo "Kernel release: $(make -s ARCH=arm64 LLVM=1 kernelrelease)"
+            echo "Image SHA256: $(sha256sum arch/arm64/boot/Image | cut -d' ' -f1)"
+          } | tee build-metadata.txt
+
+      - name: Upload kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Image-6.12-${{ github.run_number }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            linux-6.12/arch/arm64/boot/Image
+            linux-6.12/vmlinux
+            linux-6.12/System.map
+            linux-6.12/build-metadata.txt
