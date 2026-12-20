@@ -85,7 +85,8 @@ int vfs_statfs(const struct path *path, struct kstatfs *buf)
 	 * is in the SUS range and stop if the chain reaches an unattached mount
 	 * that is its own parent.
 	 */
-	if (!susfs_is_current_ksu_domain() &&
+	if (static_branch_unlikely(&susfs_is_hide_sus_mnts_for_non_su_procs_enabled) &&
+	    !susfs_is_current_ksu_domain() &&
 	    real_mount(mnt)->mnt_id >= DEFAULT_SUS_MNT_ID) {
 		struct mount *real = real_mount(mnt);
 

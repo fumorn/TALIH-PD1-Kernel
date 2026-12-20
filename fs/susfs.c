@@ -77,7 +77,8 @@ static bool susfs_is_su_path(const char *path)
 	return false;
 }
 
-static int susfs_update_sus_path_inode(char *target_pathname, unsigned long *out_ino) {
+static int susfs_update_sus_path_inode(char *target_pathname, unsigned long *out_ino,
+				      dev_t *out_dev) {
 	struct path p;
 	struct inode *inode = NULL;
 	const char *dev_type;
@@ -123,6 +124,8 @@ static int susfs_update_sus_path_inode(char *target_pathname, unsigned long *out
 	 */
 	if (out_ino)
 		*out_ino = inode->i_ino;
+	if (out_dev)
+		*out_dev = inode->i_sb->s_dev;
 
 	path_put(&p);
 	return 0;
@@ -163,7 +166,8 @@ int susfs_add_sus_path(struct st_susfs_sus_path* __user user_info) {
 
 	/* Resolve first: it flags the inode and tells us its ino. */
 	if (susfs_update_sus_path_inode(new_entry->target_pathname,
-					&new_entry->target_ino)) {
+					&new_entry->target_ino,
+					&new_entry->target_dev)) {
 		kfree(new_entry);
 		return 1;
 	}
@@ -181,20 +185,29 @@ int susfs_add_sus_path(struct st_susfs_sus_path* __user user_info) {
 	return 0;
 }
 
-int susfs_sus_ino_for_filldir64(unsigned long ino) {
+static bool susfs_path_is_shared_media(const char *path)
+{
+	return !strncmp(path, "/data/media/", 12) ||
+	       !strncmp(path, "/storage/emulated/", 18);
+}
+
+static int susfs_hlist_match(unsigned long ino, dev_t dev,
+			     bool allow_shared_media)
+{
 	struct st_susfs_sus_path_hlist *entry;
 
 	/*
-	 * The lookup is keyed by inode number only. FUSE and sdcardfs derive
-	 * their inode numbers from the lower filesystem (/data/media), so a
-	 * path registered there has to hide the same ino in the /sdcard view.
-	 * The tradeoff is that an unrelated filesystem reusing the same ino
-	 * can also be hidden; registration is limited to paths that should
-	 * be hidden in every view.
+	 * The hash key stays the inode number, but namei reads require the
+	 * registering filesystem's device too. FUSE and sdcardfs synthesize
+	 * their views from /data/media, so only those callers may match a
+	 * registered media path across devices.
 	 */
 	spin_lock(&susfs_spin_lock);
 	hash_for_each_possible(SUS_PATH_HLIST, entry, node, ino) {
-		if (entry->target_ino == ino) {
+		if (entry->target_ino == ino &&
+		    (entry->target_dev == dev ||
+		     (allow_shared_media &&
+		      susfs_path_is_shared_media(entry->target_pathname)))) {
 			spin_unlock(&susfs_spin_lock);
 			return 1;
 		}
@@ -203,7 +216,19 @@ int susfs_sus_ino_for_filldir64(unsigned long ino) {
 	return 0;
 }
 
-static void susfs_hlist_add_su_entry(unsigned long ino, const char *path)
+int susfs_sus_ino_for_filldir64(unsigned long ino)
+{
+	/* FUSE/sdcardfs view: the lower media inode number is the key. */
+	return susfs_hlist_match(ino, 0, true);
+}
+
+int susfs_sus_ino_for_filldir64_dev(unsigned long ino, dev_t dev)
+{
+	/* Generic readdir has the real filesystem, so require the same dev. */
+	return susfs_hlist_match(ino, dev, dev == 0);
+}
+
+static void susfs_hlist_add_su_entry(unsigned long ino, dev_t dev, const char *path)
 {
 	struct st_susfs_sus_path_hlist *entry, *tmp_entry;
 	struct hlist_node *tmp_node;
@@ -214,6 +239,7 @@ static void susfs_hlist_add_su_entry(unsigned long ino, const char *path)
 		return;
 
 	entry->target_ino = ino;
+	entry->target_dev = dev;
 	strncpy(entry->target_pathname, path, SUSFS_MAX_LEN_PATHNAME - 1);
 	entry->target_pathname[SUSFS_MAX_LEN_PATHNAME - 1] = '\0';
 	entry->from_su_marker = true;
@@ -1021,7 +1047,8 @@ static bool susfs_set_su_path_state(const char *path, bool enable)
 			spin_lock(&inode->i_lock);
 			set_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags);
 			spin_unlock(&inode->i_lock);
-			susfs_hlist_add_su_entry(inode->i_ino, path);
+			susfs_hlist_add_su_entry(inode->i_ino, inode->i_sb->s_dev,
+						 path);
 		} else {
 			if (!susfs_hlist_has_foreign_path(path)) {
 				spin_lock(&inode->i_lock);
@@ -1222,14 +1249,14 @@ static void susfs_run_sus_path_loop(void) {
 
 	mutex_lock(&susfs_mutex_lock_sus_path);
 	list_for_each_entry(cursor, &LH_SUS_PATH_LOOP, list) {
-		susfs_update_sus_path_inode(cursor->target_pathname, NULL);
+		susfs_update_sus_path_inode(cursor->target_pathname, NULL, NULL);
 	}
 	mutex_unlock(&susfs_mutex_lock_sus_path);
 }
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-DEFINE_STATIC_KEY_FALSE(susfs_is_hide_sus_mnts_for_non_su_procs_enabled);
+DEFINE_STATIC_KEY_TRUE(susfs_is_hide_sus_mnts_for_non_su_procs_enabled);
 
 void susfs_set_hide_sus_mnts_for_non_su_procs(void __user **user_info) {
 	struct st_susfs_hide_sus_mnts_for_non_su_procs info = {0};
@@ -1546,7 +1573,15 @@ out:
 
 #ifdef CONFIG_KSU_SUSFS_ENABLE_LOG
 void susfs_enable_log(void __user **user_info) {
-	susfs_set_log(true);
+	int enabled = 1;
+
+	/*
+	 * Keep compatibility with the old tool, which passed 0/1 directly as
+	 * the argument: copy_from_user() then fails and logging stays on.
+	 */
+	if (copy_from_user(&enabled, (void __user *)*user_info, sizeof(enabled)))
+		enabled = 1;
+	susfs_set_log(!!enabled);
 }
 #endif // #ifdef CONFIG_KSU_SUSFS_ENABLE_LOG
 

@@ -136,6 +136,7 @@ struct st_susfs_sus_path {
 struct st_susfs_sus_mount {
 	char                    target_pathname[SUSFS_MAX_LEN_PATHNAME];
 	unsigned long           target_dev;
+	int                     err;
 };
 
 /* v2.4.0 layout: timestamps interleave tv_sec with tv_nsec, blocks precedes
@@ -170,6 +171,7 @@ struct st_susfs_try_umount {
 struct st_susfs_uname {
 	char                    release[__NEW_UTS_LEN+1];
 	char                    version[__NEW_UTS_LEN+1];
+	int                     err;
 };
 
 /* v2.4.0 replaced the inbound target_ino with a uid_scheme selector; the
@@ -184,6 +186,16 @@ struct st_susfs_open_redirect {
 
 struct st_sus_su {
 	int                     mode;
+};
+
+struct st_susfs_sus_su_working_mode {
+	int                     mode;
+	int                     err;
+};
+
+struct st_susfs_sus_su_ready {
+	int                     ready;
+	int                     err;
 };
 
 /**********************
@@ -366,7 +378,7 @@ int main(int argc, char *argv[]) {
 		struct stat sb;
 
 		if (get_file_stat(argv[2], &sb)) {
-			log("%s not found, skip adding its ino\n", info.target_pathname);
+			log("%s not found, skip adding its ino\n", argv[2]);
 			return 1;
 		}
 		/* target_ino is not part of the v2.4.0 layout: the kernel resolves
@@ -378,7 +390,7 @@ int main(int argc, char *argv[]) {
 		return error;
 	// add_sus_mount
 	} else if (argc == 3 && !strcmp(argv[1], "add_sus_mount")) {
-		struct st_susfs_sus_mount info;
+		struct st_susfs_sus_mount info = {0};
 		struct stat sb;
 
 		strncpy(info.target_pathname, argv[2], SUSFS_MAX_LEN_PATHNAME-1);
@@ -392,7 +404,7 @@ int main(int argc, char *argv[]) {
 		return error;
 	// add_sus_kstat_statically
 	} else if (argc == 15 && !strcmp(argv[1], "add_sus_kstat_statically")) {
-		struct st_susfs_sus_kstat info;
+		struct st_susfs_sus_kstat info = {0};
 		struct stat sb;
 		char* endptr;
 		unsigned long ino, dev, nlink, size, atime, atime_nsec, mtime, mtime_nsec, ctime, ctime_nsec, blksize;
@@ -522,7 +534,7 @@ int main(int argc, char *argv[]) {
 		return error;
 	// add_sus_kstat
 	} else if (argc == 3 && !strcmp(argv[1], "add_sus_kstat")) {
-		struct st_susfs_sus_kstat info;
+		struct st_susfs_sus_kstat info = {0};
 		struct stat sb;
 
 		if (get_file_stat(argv[2], &sb)) {
@@ -570,7 +582,7 @@ int main(int argc, char *argv[]) {
 		return error;
 	// add_try_umount
 	} else if (argc == 4 && !strcmp(argv[1], "add_try_umount")) {
-		struct st_susfs_try_umount info;
+		struct st_susfs_try_umount info = {0};
 		char* endptr;
 		char abs_path[PATH_MAX], *p_abs_path;
 		
@@ -608,7 +620,7 @@ int main(int argc, char *argv[]) {
 		return error;
 	// set_uname
 	} else if (argc == 4 && !strcmp(argv[1], "set_uname")) {
-		struct st_susfs_uname info;
+		struct st_susfs_uname info = {0};
 		
 		strncpy(info.release, argv[2], __NEW_UTS_LEN);
 		strncpy(info.version, argv[3], __NEW_UTS_LEN);
@@ -617,11 +629,14 @@ int main(int argc, char *argv[]) {
 		return error;
 	// enable_log
 	} else if (argc == 3 && !strcmp(argv[1], "enable_log")) {
+		int enabled;
+
 		if (strcmp(argv[2], "0") && strcmp(argv[2], "1")) {
 			print_help();
 			return 1;
 		}
-		SUSFS_CALL(CMD_SUSFS_ENABLE_LOG, atoi(argv[2]), &error);
+		enabled = atoi(argv[2]);
+		SUSFS_CALL(CMD_SUSFS_ENABLE_LOG, &enabled, &error);
 		PRT_MSG_IF_OPERATION_NOT_SUPPORTED(error, CMD_SUSFS_ENABLE_LOG);
 		return error;
 	// set_cmdline_or_bootconfig
@@ -665,7 +680,7 @@ int main(int argc, char *argv[]) {
 		return error;
 	// add_open_redirect
 	} else if (argc == 4 && !strcmp(argv[1], "add_open_redirect")) {
-		struct st_susfs_open_redirect info;
+		struct st_susfs_open_redirect info = {0};
 		struct stat sb;
 		char target_pathname[PATH_MAX], *p_abs_target_pathname;
 		char redirected_pathname[PATH_MAX], *p_abs_redirected_pathname;
@@ -801,16 +816,16 @@ int main(int argc, char *argv[]) {
 		return error;
 	// sus_su
 	} else if (argc == 3 && !strcmp(argv[1], "sus_su")) {
-		int last_working_mode = 0;
+		struct st_susfs_sus_su_working_mode working_mode = {0};
 		int target_working_mode;
 		char* endptr;
 
-		SUSFS_CALL(CMD_SUSFS_SHOW_SUS_SU_WORKING_MODE, &last_working_mode, &error);
+		SUSFS_CALL(CMD_SUSFS_SHOW_SUS_SU_WORKING_MODE, &working_mode, &error);
 		PRT_MSG_IF_OPERATION_NOT_SUPPORTED(error, CMD_SUSFS_SHOW_SUS_SU_WORKING_MODE);
 		if (error)
 			return error;
 		if (!strcmp(argv[2], "show_working_mode")) {
-			printf("%d\n", last_working_mode);
+			printf("%d\n", working_mode.mode);
 			return 0;
 		}
 		target_working_mode = strtol(argv[2], &endptr, 10);
@@ -819,31 +834,32 @@ int main(int argc, char *argv[]) {
 			return 1;
 		}
 		if (target_working_mode == SUS_SU_WITH_HOOKS) {
-			bool is_sus_su_ready;
-			SUSFS_CALL(CMD_SUSFS_IS_SUS_SU_READY, &is_sus_su_ready, &error);
+			struct st_susfs_sus_su_ready ready = {0};
+
+			SUSFS_CALL(CMD_SUSFS_IS_SUS_SU_READY, &ready, &error);
 			PRT_MSG_IF_OPERATION_NOT_SUPPORTED(error, CMD_SUSFS_IS_SUS_SU_READY);
 			if (error)
 				return error;
-			if (!is_sus_su_ready) {
+			if (!ready.ready) {
 				log("[-] sus_su mode %d has to be run during or after service stage\n", SUS_SU_WITH_HOOKS);
 				return 1;
 			}
-			if (last_working_mode == SUS_SU_DISABLED) {
-				error = enable_sus_su(last_working_mode, SUS_SU_WITH_HOOKS);
-			} else if (last_working_mode == SUS_SU_WITH_HOOKS) {
-				log("[-] sus_su is already in mode %d\n", last_working_mode);
+			if (working_mode.mode == SUS_SU_DISABLED) {
+				error = enable_sus_su(working_mode.mode, SUS_SU_WITH_HOOKS);
+			} else if (working_mode.mode == SUS_SU_WITH_HOOKS) {
+				log("[-] sus_su is already in mode %d\n", working_mode.mode);
 				return 1;
 			} else {
-				error = enable_sus_su(last_working_mode, SUS_SU_DISABLED);
+				error = enable_sus_su(working_mode.mode, SUS_SU_DISABLED);
 				if (!error)
-					error = enable_sus_su(last_working_mode, SUS_SU_WITH_HOOKS);
+					error = enable_sus_su(working_mode.mode, SUS_SU_WITH_HOOKS);
 			}
 		} else if (target_working_mode == SUS_SU_DISABLED) {
-			if (last_working_mode == SUS_SU_DISABLED) {
-				log("[-] sus_su is already in mode %d\n", last_working_mode);
+			if (working_mode.mode == SUS_SU_DISABLED) {
+				log("[-] sus_su is already in mode %d\n", working_mode.mode);
 				return 1;
 			}
-			error = enable_sus_su(last_working_mode, SUS_SU_DISABLED);
+			error = enable_sus_su(working_mode.mode, SUS_SU_DISABLED);
 		} else if (target_working_mode == SUS_SU_WITH_OVERLAY) {
 				log("[-] sus_su mode %d is deprecated\n", SUS_SU_WITH_OVERLAY);
 				return 1;
@@ -858,4 +874,3 @@ int main(int argc, char *argv[]) {
 out:
 	return 0;
 }
-

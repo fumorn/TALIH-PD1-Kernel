@@ -24,7 +24,16 @@
 #include <linux/uaccess.h>
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 #include <linux/susfs_def.h>
-extern int susfs_sus_ino_for_filldir64(unsigned long ino);
+extern int susfs_sus_ino_for_filldir64_dev(unsigned long ino, dev_t dev);
+
+static __always_inline bool susfs_filldir_hidden(struct dir_context *ctx,
+						 unsigned long ino)
+{
+	dev_t dev = ctx->sb ? ctx->sb->s_dev : 0;
+
+	return SUSFS_HIDE_APPLIES() &&
+	       susfs_sus_ino_for_filldir64_dev(ino, dev);
+}
 #endif
 
 int iterate_dir(struct file *file, struct dir_context *ctx)
@@ -52,6 +61,7 @@ int iterate_dir(struct file *file, struct dir_context *ctx)
 	res = -ENOENT;
 	if (!IS_DEADDIR(inode)) {
 		ctx->pos = file->f_pos;
+		ctx->sb = inode->i_sb;
 		if (shared)
 			res = file->f_op->iterate_shared(file, ctx);
 		else
@@ -213,7 +223,7 @@ static int filldir(struct dir_context *ctx, const char *name, int namlen,
 		sizeof(long));
 
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (SUSFS_HIDE_APPLIES() && susfs_sus_ino_for_filldir64(ino)) {
+	if (susfs_filldir_hidden(ctx, ino)) {
 		return 0;
 	}
 #endif
@@ -308,7 +318,7 @@ static int filldir64(struct dir_context *ctx, const char *name, int namlen,
 		sizeof(u64));
 
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (SUSFS_HIDE_APPLIES() && susfs_sus_ino_for_filldir64(ino)) {
+	if (susfs_filldir_hidden(ctx, ino)) {
 		return 0;
 	}
 #endif
@@ -480,7 +490,7 @@ static int compat_filldir(struct dir_context *ctx, const char *name, int namlen,
 	if (reclen > buf->count)
 		return -EINVAL;
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (SUSFS_HIDE_APPLIES() && susfs_sus_ino_for_filldir64(ino)) {
+	if (susfs_filldir_hidden(ctx, ino)) {
 		return 0;
 	}
 #endif

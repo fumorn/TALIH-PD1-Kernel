@@ -91,6 +91,8 @@ static inline void mangle(struct seq_file *m, const char *s)
 static inline bool susfs_mount_hidden(struct mount *r)
 {
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (!static_branch_unlikely(&susfs_is_hide_sus_mnts_for_non_su_procs_enabled))
+		return false;
 	/*
 	 * Match upstream SUSFS: only the su/ksu domain keeps seeing its own
 	 * mounts. A su shell that unshares a mount namespace gets high ids on
@@ -110,7 +112,8 @@ static inline int susfs_mount_parent_id(struct mount *r)
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 	struct mount *parent = r->mnt_parent;
 
-	if (!susfs_is_current_ksu_domain()) {
+	if (static_branch_unlikely(&susfs_is_hide_sus_mnts_for_non_su_procs_enabled) &&
+	    !susfs_is_current_ksu_domain()) {
 		while (parent->mnt_id >= DEFAULT_SUS_MNT_ID &&
 		       parent->mnt_parent != parent)
 			parent = parent->mnt_parent;

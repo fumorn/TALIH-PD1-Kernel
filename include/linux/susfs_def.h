@@ -70,6 +70,8 @@
 #define TASK_STRUCT_NON_ROOT_USER_APP_PROC BIT(24)
 
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+#include <linux/jump_label.h>
+extern struct static_key_true susfs_is_hide_sus_mnts_for_non_su_procs_enabled;
 extern bool susfs_is_current_ksu_domain(void);
 #endif
 

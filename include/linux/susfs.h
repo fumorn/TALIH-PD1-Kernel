@@ -58,6 +58,7 @@ struct st_susfs_sus_path {
 
 struct st_susfs_sus_path_hlist {
 	unsigned long                    target_ino;
+	dev_t                            target_dev;
 	char                             target_pathname[SUSFS_MAX_LEN_PATHNAME];
 	struct hlist_node                node;
 	bool                             from_su_marker;
@@ -199,6 +200,7 @@ struct st_susfs_set_sdcard_root_path {
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 int susfs_add_sus_path(struct st_susfs_sus_path* __user user_info);
 int susfs_sus_ino_for_filldir64(unsigned long ino);
+int susfs_sus_ino_for_filldir64_dev(unsigned long ino, dev_t dev);
 #endif
 /* sus_mount */
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
@@ -354,7 +356,7 @@ void susfs_add_sus_path_loop(void __user **user_info);
 #endif
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 void susfs_set_hide_sus_mnts_for_non_su_procs(void __user **user_info);
-extern struct static_key_false susfs_is_hide_sus_mnts_for_non_su_procs_enabled;
+extern struct static_key_true susfs_is_hide_sus_mnts_for_non_su_procs_enabled;
 #endif
 #ifdef CONFIG_KSU_SUSFS_SUS_MAP
 void susfs_add_sus_map(void __user **user_info);

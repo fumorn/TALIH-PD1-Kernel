@@ -63,7 +63,8 @@ static int seq_show(struct seq_file *m, void *v)
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 		struct mount *mnt = real_mount(file->f_path.mnt);
 
-		if (!susfs_is_current_ksu_domain() &&
+		if (static_branch_unlikely(&susfs_is_hide_sus_mnts_for_non_su_procs_enabled) &&
+		    !susfs_is_current_ksu_domain() &&
 		    mnt->mnt_id >= DEFAULT_SUS_MNT_ID) {
 			while (mnt->mnt_id >= DEFAULT_SUS_MNT_ID &&
 			       mnt->mnt_parent != mnt)
