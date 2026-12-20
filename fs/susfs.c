@@ -27,12 +27,16 @@ static spinlock_t susfs_spin_lock;
 /*
  * uids that must keep seeing the files SUS_PATH hides. See the comment on
  * SUSFS_HIDE_APPLIES() in susfs_def.h for why SystemUI is on this by default.
+ * MediaProvider is the FUSE daemon for /sdcard: if SUS_PATH hides a
+ * /data/media path from it, FUSE cannot serve that entry to root either.
+ * The FUSE view still applies SUSFS_HIDE_APPLIES() to app callers.
  */
 struct susfs_uid_filter_entry susfs_uid_filter[SUSFS_UID_FILTER_MAX] = {
 	{ 1000,  1000  },	/* appId of system: framework services, all users */
 	{ 10159, 10159 },	/* appId of com.android.systemui, all users */
+	{ 10182, 10182 },	/* appId of com.android.providers.media.module, all users */
 };
-int susfs_uid_filter_count = 2;
+int susfs_uid_filter_count = 3;
 EXPORT_SYMBOL(susfs_uid_filter);
 EXPORT_SYMBOL(susfs_uid_filter_count);
 
