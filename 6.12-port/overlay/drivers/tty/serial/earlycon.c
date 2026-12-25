@@ -334,8 +334,13 @@ int __init of_setup_earlycon(const struct earlycon_id *match,
  * ramoops region so LK can copy it to expdb before the watchdog resets.
  */
 #define RAMOOPS_EARLY_ADDR 0x54410000UL
-#define RAMOOPS_EARLY_OFFSET 0x100UL
-#define RAMOOPS_EARLY_SIZE 0xF00UL
+#define RAMOOPS_EARLY_OFFSET 0x80000UL
+#define RAMOOPS_EARLY_SIZE 0x60000UL
+#define RAMOOPS_EARLY_PAGE_SIZE 0x1000UL
+#define RAMOOPS_EARLY_PAGE_OFFSET 0x100UL
+#define RAMOOPS_EARLY_DATA_SIZE (RAMOOPS_EARLY_PAGE_SIZE - RAMOOPS_EARLY_PAGE_OFFSET)
+#define RAMOOPS_EARLY_DATA_TOTAL \
+	(RAMOOPS_EARLY_SIZE / RAMOOPS_EARLY_PAGE_SIZE * RAMOOPS_EARLY_DATA_SIZE)
 
 static char *ramoops_early_buf;
 static unsigned int ramoops_early_pos;
@@ -345,8 +350,13 @@ static void ramoops_early_write(struct console *con, const char *s,
 {
 	unsigned int i;
 
-	for (i = 0; i < count && ramoops_early_pos < RAMOOPS_EARLY_SIZE; i++)
-		ramoops_early_buf[ramoops_early_pos++] = s[i];
+	for (i = 0; i < count && ramoops_early_pos < RAMOOPS_EARLY_DATA_TOTAL; i++) {
+		unsigned int page = ramoops_early_pos / RAMOOPS_EARLY_DATA_SIZE;
+		unsigned int off = ramoops_early_pos % RAMOOPS_EARLY_DATA_SIZE;
+
+		ramoops_early_buf[page * RAMOOPS_EARLY_PAGE_SIZE + off] = s[i];
+		ramoops_early_pos++;
+	}
 }
 
 static int __init ramoops_earlycon_setup(struct earlycon_device *device,
@@ -361,9 +371,9 @@ static int __init ramoops_earlycon_setup(struct earlycon_device *device,
 	dbgc[0] = 0x43474244; /* DBGC */
 	dbgc[1] = 0;
 	dbgc[2] = 0x1000;
-	ramoops_early_buf = (char *)base + RAMOOPS_EARLY_OFFSET;
+	ramoops_early_buf = (char *)base + RAMOOPS_EARLY_OFFSET + RAMOOPS_EARLY_PAGE_OFFSET;
 	ramoops_early_pos = 0;
-	for (i = 0; hdrstr[i] && ramoops_early_pos < RAMOOPS_EARLY_SIZE; i++)
+	for (i = 0; hdrstr[i] && ramoops_early_pos < RAMOOPS_EARLY_DATA_TOTAL; i++)
 		ramoops_early_buf[ramoops_early_pos++] = hdrstr[i];
 	device->con->write = ramoops_early_write;
 	return 0;
