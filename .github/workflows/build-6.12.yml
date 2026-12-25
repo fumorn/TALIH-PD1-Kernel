@@ -1,4 +1,4 @@
-name: Build Linux 6.12 arm64 minimal (stage 1)
+name: Build Linux 6.12 arm64 minimal (stage 2)
 
 on:
   workflow_dispatch:
@@ -75,6 +75,7 @@ jobs:
             --enable ARCH_MEDIATEK \
             --enable SMP --set-val NR_CPUS 8 \
             --enable COMMON_CLK \
+            --enable PINCTRL --enable PINCTRL_MT6771 \
             --enable ARM64_4K_PAGES --enable ARM64_VA_BITS_39 \
             --disable ARM64_VA_BITS_48 --disable ARM64_VA_BITS_52 \
             --enable SERIAL_8250 --enable SERIAL_8250_CONSOLE \
@@ -86,7 +87,7 @@ jobs:
             --enable BINFMT_ELF --enable TTY --enable PRINTK \
             --enable DEBUG_INFO_NONE
           make "${MAKE_VARS[@]}" olddefconfig
-          grep -E '^CONFIG_(ARCH_MEDIATEK|SMP|NR_CPUS|COMMON_CLK|ARM64_4K_PAGES|ARM64_VA_BITS|ARM64_VA_BITS_39|ARM_PSCI_FW|ARM_GIC|ARM_GIC_V3|ARM_ARCH_TIMER|SERIAL_8250|SERIAL_8250_CONSOLE|SERIAL_8250_MT6577|SERIAL_AMBA_PL011|SERIAL_AMBA_PL011_CONSOLE|SERIAL_EARLYCON|BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|TMPFS|PROC_FS|SYSFS|BINFMT_ELF|DEBUG_INFO_NONE|DEBUG_INFO)=' .config || true
+          grep -E '^CONFIG_(ARCH_MEDIATEK|SMP|NR_CPUS|COMMON_CLK|PINCTRL|PINCTRL_MT6771|PINCTRL_MTK_PARIS|EINT_MTK|GPIOLIB|ARM64_4K_PAGES|ARM64_VA_BITS|ARM64_VA_BITS_39|ARM_PSCI_FW|ARM_GIC|ARM_GIC_V3|ARM_ARCH_TIMER|SERIAL_8250|SERIAL_8250_CONSOLE|SERIAL_8250_MT6577|SERIAL_AMBA_PL011|SERIAL_AMBA_PL011_CONSOLE|SERIAL_EARLYCON|BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|TMPFS|PROC_FS|SYSFS|BINFMT_ELF|DEBUG_INFO_NONE|DEBUG_INFO)=' .config || true
           grep -E '^# CONFIG_DEBUG_INFO|^# CONFIG_ARM64_VA_BITS_52' .config || true
 
       - name: Build minimal Image and MT6771 DTB
@@ -124,10 +125,10 @@ jobs:
             echo "Defconfig SHA256: $(sha256sum mt6771_min_defconfig | cut -d' ' -f1)"
           } | tee build-metadata.txt
 
-      - name: Upload stage 1 artifacts
+      - name: Upload stage 2 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Image-6.12-stage1-${{ github.run_number }}
+          name: Image-6.12-stage2-${{ github.run_number }}
           if-no-files-found: error
           retention-days: 30
           path: |
