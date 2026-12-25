@@ -81,6 +81,7 @@ jobs:
             --enable ARM64_4K_PAGES --enable ARM64_VA_BITS_39 \
             --disable ARM64_VA_BITS_48 --disable ARM64_VA_BITS_52 \
             --disable ARM64_RANDOMIZE_TEXT_OFFSET \
+            --enable RANDOMIZE_BASE \
             --enable ARM64_ERRATUM_826319 \
             --enable ARM64_ERRATUM_827319 \
             --enable ARM64_ERRATUM_824069 \
