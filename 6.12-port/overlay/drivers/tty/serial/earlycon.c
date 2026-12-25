@@ -352,19 +352,19 @@ static void ramoops_early_write(struct console *con, const char *s,
 static int __init ramoops_earlycon_setup(struct earlycon_device *device,
 					 const char *options)
 {
-	const char *hdr = "EARLYCON6.12\n";
+	const char *hdrstr = "EARLYCON6.12\n";
 	unsigned int i;
 
 	unsigned char *base = (unsigned char *)device->port.membase;
-	unsigned int *hdr = (unsigned int *)base;
+	unsigned int *dbgc = (unsigned int *)base;
 
-	hdr[0] = 0x43474244; /* DBGC */
-	hdr[1] = 0;
-	hdr[2] = 0x1000;
+	dbgc[0] = 0x43474244; /* DBGC */
+	dbgc[1] = 0;
+	dbgc[2] = 0x1000;
 	ramoops_early_buf = (char *)base + RAMOOPS_EARLY_OFFSET;
 	ramoops_early_pos = 0;
-	for (i = 0; hdr[i] && ramoops_early_pos < RAMOOPS_EARLY_SIZE; i++)
-		ramoops_early_buf[ramoops_early_pos++] = hdr[i];
+	for (i = 0; hdrstr[i] && ramoops_early_pos < RAMOOPS_EARLY_SIZE; i++)
+		ramoops_early_buf[ramoops_early_pos++] = hdrstr[i];
 	device->con->write = ramoops_early_write;
 	return 0;
 }
