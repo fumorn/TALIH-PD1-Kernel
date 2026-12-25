@@ -334,7 +334,7 @@ int __init of_setup_earlycon(const struct earlycon_id *match,
  * ramoops region so LK can copy it to expdb before the watchdog resets.
  */
 #define RAMOOPS_EARLY_ADDR 0x54410000UL
-#define RAMOOPS_EARLY_SIZE 0x40000UL
+#define RAMOOPS_EARLY_SIZE 0x1000UL
 
 static char *ramoops_early_buf;
 static unsigned int ramoops_early_pos;
@@ -354,7 +354,7 @@ static int __init ramoops_earlycon_setup(struct earlycon_device *device,
 	const char *hdr = "EARLYCON6.12\n";
 	unsigned int i;
 
-	ramoops_early_buf = (char *)__va(RAMOOPS_EARLY_ADDR);
+	ramoops_early_buf = (char *)device->port.membase;
 	ramoops_early_pos = 0;
 	for (i = 0; hdr[i] && ramoops_early_pos < RAMOOPS_EARLY_SIZE; i++)
 		ramoops_early_buf[ramoops_early_pos++] = hdr[i];
