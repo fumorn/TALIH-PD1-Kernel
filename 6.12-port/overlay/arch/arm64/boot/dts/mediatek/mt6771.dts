@@ -9,7 +9,7 @@
 
 	chosen {
 		stdout-path = "serial0:921600n8";
-		bootargs = "console=ttyS0,921600n8 earlycon=uart8250,mmio32,0x11002000,921600n8";
+		bootargs = "console=ttyS0,921600n8 earlycon=uart8250,mmio32,0x11002000";
 		kaslr-seed = <0x00 0x00>;
 		phandle = <0x4f>;
 	};
