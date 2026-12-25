@@ -334,8 +334,8 @@ int __init of_setup_earlycon(const struct earlycon_id *match,
  * ramoops region so LK can copy it to expdb before the watchdog resets.
  */
 #define RAMOOPS_EARLY_ADDR 0x54410000UL
-#define RAMOOPS_EARLY_OFFSET 0x80000UL
-#define RAMOOPS_EARLY_SIZE 0x60000UL
+#define RAMOOPS_EARLY_OFFSET 0x1000UL
+#define RAMOOPS_EARLY_SIZE 0x40000UL
 #define RAMOOPS_EARLY_PAGE_SIZE 0x1000UL
 #define RAMOOPS_EARLY_PAGE_OFFSET 0x100UL
 #define RAMOOPS_EARLY_DATA_SIZE (RAMOOPS_EARLY_PAGE_SIZE - RAMOOPS_EARLY_PAGE_OFFSET)
