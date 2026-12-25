@@ -438,6 +438,11 @@
 		ranges;
 		phandle = <0x53>;
 
+		pstore-reserved {
+			no-map;
+			reg = <0x00 0x54410000 0x00 0xe0000>;
+		};
+
 		zmc-default {
 			compatible = "mediatek,zone_movable_cma";
 			size = <0x00 0x2d000000>;
