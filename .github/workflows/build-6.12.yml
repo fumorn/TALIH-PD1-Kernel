@@ -1,4 +1,4 @@
-name: Build Linux 6.12 arm64 Image
+name: Build Linux 6.12 arm64 minimal (stage 1)
 
 on:
   workflow_dispatch:
@@ -31,10 +31,16 @@ env:
 
 jobs:
   build:
-    name: Build Linux 6.12 arm64 Image
+    name: Build Linux 6.12 minimal Image and MT6771 DTB
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
+      - name: Checkout port overlay
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: 6.12-port
+          sparse-checkout-cone-mode: true
+
       - name: Install build dependencies
         shell: bash
         run: |
@@ -54,7 +60,7 @@ jobs:
           restore-keys: |
             ccache-6.12-${{ runner.os }}-
 
-      - name: Fetch Linux 6.12.123
+      - name: Fetch Linux 6.12.123 and apply overlay
         shell: bash
         run: |
           set -euxo pipefail
@@ -62,33 +68,49 @@ jobs:
           cd linux-6.12
           git switch -c port/6.12
           git log --oneline -1
-          make kernelversion
+          cp -a ../6.12-port/overlay/. .
+          echo 'dtb-$(CONFIG_ARCH_MEDIATEK) += mt6771.dtb' >> arch/arm64/boot/dts/mediatek/Makefile
+          test -s arch/arm64/boot/dts/mediatek/mt6771.dts
 
-      - name: Configure 6.12
+      - name: Configure minimal 6.12
         working-directory: linux-6.12
         shell: bash
         run: |
           set -euxo pipefail
           export PATH="/usr/lib/llvm-18/bin:$PATH"
           ccache --zero-stats
-          make defconfig
-          scripts/config --enable ARM64_4K_PAGES \
-            --enable ARM64_VA_BITS_39 \
-            --disable ARM64_VA_BITS_52 \
-            --disable DEBUG_INFO_BTF
+          make tinyconfig
+          scripts/config \
+            --enable ARCH_MEDIATEK \
+            --enable SMP --set-val NR_CPUS 8 \
+            --enable COMMON_CLK \
+            --enable ARM64_4K_PAGES --enable ARM64_VA_BITS_39 \
+            --disable ARM64_VA_BITS_48 --disable ARM64_VA_BITS_52 \
+            --enable SERIAL_8250 --enable SERIAL_8250_CONSOLE \
+            --enable SERIAL_8250_MT6577 --enable SERIAL_EARLYCON \
+            --enable SERIAL_AMBA_PL011 --enable SERIAL_AMBA_PL011_CONSOLE \
+            --enable BLK_DEV_INITRD --enable RD_GZIP \
+            --enable DEVTMPFS --enable DEVTMPFS_MOUNT \
+            --enable TMPFS --enable PROC_FS --enable SYSFS \
+            --enable BINFMT_ELF --enable TTY --enable PRINTK \
+            --enable DEBUG_INFO_NONE
           make olddefconfig
-          grep -E '^CONFIG_ARM64_(4K_PAGES|VA_BITS|VA_BITS_39|VA_BITS_52)|^# CONFIG_DEBUG_INFO_BTF|^CONFIG_LOCALVERSION' .config
+          grep -E '^CONFIG_(ARCH_MEDIATEK|SMP|NR_CPUS|COMMON_CLK|ARM64_4K_PAGES|ARM64_VA_BITS|ARM64_VA_BITS_39|ARM_PSCI_FW|ARM_GIC|ARM_GIC_V3|ARM_ARCH_TIMER|SERIAL_8250|SERIAL_8250_CONSOLE|SERIAL_8250_MT6577|SERIAL_AMBA_PL011|SERIAL_AMBA_PL011_CONSOLE|SERIAL_EARLYCON|BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|TMPFS|PROC_FS|SYSFS|BINFMT_ELF|DEBUG_INFO_NONE|DEBUG_INFO)=' .config || true
+          grep -E '^# CONFIG_DEBUG_INFO|^# CONFIG_ARM64_VA_BITS_52' .config || true
 
-      - name: Build Image
+      - name: Build minimal Image and MT6771 DTB
         working-directory: linux-6.12
         shell: bash
         run: |
           set -euxo pipefail
           export PATH="/usr/lib/llvm-18/bin:$PATH"
           export CCACHE_LOGFILE="$RUNNER_TEMP/ccache.log"
-          make KBUILD_BUILD_VERSION="${{ github.run_number }}" -j"$(nproc)" Image
+          make KBUILD_BUILD_VERSION="${{ github.run_number }}" -j"$(nproc)" Image dtbs
           ccache --show-stats
           test -s arch/arm64/boot/Image
+          test -s arch/arm64/boot/dts/mediatek/mt6771.dtb
+          make savedefconfig
+          cp defconfig mt6771_min_defconfig
 
       - name: Package build metadata
         working-directory: linux-6.12
@@ -103,17 +125,22 @@ jobs:
             echo "Upstream commit: $(git rev-parse HEAD)"
             echo "Run: $GITHUB_RUN_ID"
             echo "Kernel release: $(make -s kernelrelease)"
+            echo "Image size: $(stat -c%s arch/arm64/boot/Image)"
             echo "Image SHA256: $(sha256sum arch/arm64/boot/Image | cut -d' ' -f1)"
+            echo "DTB size: $(stat -c%s arch/arm64/boot/dts/mediatek/mt6771.dtb)"
+            echo "DTB SHA256: $(sha256sum arch/arm64/boot/dts/mediatek/mt6771.dtb | cut -d' ' -f1)"
+            echo "Defconfig SHA256: $(sha256sum mt6771_min_defconfig | cut -d' ' -f1)"
           } | tee build-metadata.txt
 
-      - name: Upload kernel artifacts
+      - name: Upload stage 1 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Image-6.12-${{ github.run_number }}
+          name: Image-6.12-stage1-${{ github.run_number }}
           if-no-files-found: error
           retention-days: 30
           path: |
             linux-6.12/arch/arm64/boot/Image
-            linux-6.12/vmlinux
+            linux-6.12/arch/arm64/boot/dts/mediatek/mt6771.dtb
             linux-6.12/System.map
+            linux-6.12/mt6771_min_defconfig
             linux-6.12/build-metadata.txt
