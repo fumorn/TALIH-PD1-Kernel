@@ -80,6 +80,15 @@ jobs:
             --enable MISC_FILESYSTEMS --enable PSTORE --enable PSTORE_RAM --enable PSTORE_CONSOLE \
             --enable ARM64_4K_PAGES --enable ARM64_VA_BITS_39 \
             --disable ARM64_VA_BITS_48 --disable ARM64_VA_BITS_52 \
+            --disable ARM64_RANDOMIZE_TEXT_OFFSET \
+            --enable ARM64_ERRATUM_826319 \
+            --enable ARM64_ERRATUM_827319 \
+            --enable ARM64_ERRATUM_824069 \
+            --enable ARM64_ERRATUM_819472 \
+            --enable ARM64_ERRATUM_832075 \
+            --enable ARM64_ERRATUM_845719 \
+            --enable ARM64_ERRATUM_1024718 \
+            --enable ARM64_ERRATUM_858921 \
             --enable SERIAL_8250 --enable SERIAL_8250_CONSOLE \
             --enable SERIAL_8250_MT6577 --enable SERIAL_EARLYCON \
             --enable SERIAL_AMBA_PL011 --enable SERIAL_AMBA_PL011_CONSOLE \
@@ -100,7 +109,7 @@ jobs:
           export PATH="/usr/lib/llvm-18/bin:$PATH"
           export CCACHE_LOGFILE="$RUNNER_TEMP/ccache.log"
           MAKE_VARS=(ARCH=arm64 CC="ccache clang" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip)
-          make "${MAKE_VARS[@]}" KBUILD_BUILD_VERSION="${{ github.run_number }}" -j"$(nproc)" Image dtbs
+          make "${MAKE_VARS[@]}" KBUILD_BUILD_VERSION="${{ github.run_number }}" TEXT_OFFSET=0x00080000 -j"$(nproc)" Image dtbs
           ccache --show-stats
           test -s arch/arm64/boot/Image
           test -s arch/arm64/boot/dts/mediatek/mt6771.dtb
