@@ -75,6 +75,7 @@ jobs:
             --enable ARCH_MEDIATEK \
             --enable SMP --set-val NR_CPUS 8 \
             --enable COMMON_CLK \
+            --enable MULTIUSER --enable FUTEX --enable EPOLL \
             --enable PINCTRL --enable PINCTRL_MT6771 \
             --enable ARM64_4K_PAGES --enable ARM64_VA_BITS_39 \
             --disable ARM64_VA_BITS_48 --disable ARM64_VA_BITS_52 \

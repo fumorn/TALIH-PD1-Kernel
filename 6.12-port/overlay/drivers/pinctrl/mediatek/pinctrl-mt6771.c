@@ -11,6 +11,7 @@
  * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
  */
 
+#include <linux/module.h>
 #include "pinctrl-mtk-mt6771.h"
 #include "pinctrl-paris.h"
 
@@ -532,7 +533,6 @@ static struct platform_driver mt6771_pinctrl_driver = {
 	.driver = {
 		.name = "mt6771-pinctrl",
 		.of_match_table = mt6771_pinctrl_of_match,
-		.pm = &mtk_paris_pinctrl_pm_ops,
 	},
 	.probe = mtk_paris_pinctrl_probe,
 };
