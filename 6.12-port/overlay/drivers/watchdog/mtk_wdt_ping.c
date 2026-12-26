@@ -24,19 +24,36 @@
 static void __iomem *mtk_wdt_base;
 static struct delayed_work mtk_wdt_ping_work;
 
-static void mtk_wdt_ping_work_fn(struct work_struct *work)
+static void mtk_wdt_ping_now(void)
 {
 	writel(MTK_WDT_RESTART_KEY, mtk_wdt_base + MTK_WDT_RESTART);
 	/* Flush the posted write before rescheduling. */
 	(void)readl(mtk_wdt_base + MTK_WDT_RESTART);
+}
+
+static void mtk_wdt_ping_work_fn(struct work_struct *work)
+{
+	mtk_wdt_ping_now();
 	schedule_delayed_work(&mtk_wdt_ping_work, msecs_to_jiffies(500));
 }
 
-static int __init mtk_wdt_ping_init(void)
+static int __init mtk_wdt_ping_early(void)
 {
 	mtk_wdt_base = ioremap(MTK_WDT_BASE, 0x1000);
 	if (!mtk_wdt_base)
 		return -ENOMEM;
+	mtk_wdt_ping_now();
+	return 0;
+}
+arch_initcall(mtk_wdt_ping_early);
+
+static int __init mtk_wdt_ping_init(void)
+{
+	if (!mtk_wdt_base)
+		mtk_wdt_base = ioremap(MTK_WDT_BASE, 0x1000);
+	if (!mtk_wdt_base)
+		return -ENOMEM;
+	mtk_wdt_ping_now();
 
 	pr_info("mtk_wdt_ping: mode=%08x length=%08x status=%08x interval=%08x\n",
 		readl(mtk_wdt_base + MTK_WDT_MODE),
