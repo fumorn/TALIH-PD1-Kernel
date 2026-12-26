@@ -60,6 +60,7 @@ jobs:
           git log --oneline -1
           cp -a ../6.12-port/overlay/. .
           echo 'dtb-$(CONFIG_ARCH_MEDIATEK) += mt6771.dtb' >> arch/arm64/boot/dts/mediatek/Makefile
+          echo 'obj-y += mtk_wdt_ping.o' >> drivers/watchdog/Makefile
           test -s arch/arm64/boot/dts/mediatek/mt6771.dts
 
       - name: Configure minimal 6.12
@@ -77,6 +78,7 @@ jobs:
             --enable COMMON_CLK \
             --enable MULTIUSER --enable FUTEX --enable EPOLL \
             --enable PINCTRL --enable PINCTRL_MT6771 \
+            --enable WATCHDOG \
             --enable MISC_FILESYSTEMS --enable PSTORE --enable PSTORE_RAM --enable PSTORE_CONSOLE \
             --enable ARM64_4K_PAGES --enable ARM64_VA_BITS_39 \
             --disable ARM64_VA_BITS_48 --disable ARM64_VA_BITS_52 \
