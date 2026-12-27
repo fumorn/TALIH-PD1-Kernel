@@ -106,7 +106,6 @@ jobs:
             --enable DEVTMPFS --enable DEVTMPFS_MOUNT \
             --enable TMPFS --enable PROC_FS --enable SYSFS \
             --enable BINFMT_ELF --enable TTY --enable PRINTK \
-            --enable DEVMEM \
             --enable USB_SUPPORT --enable USB_GADGET \
             --enable USB_MTU3 --enable USB_MTU3_GADGET \
             --enable USB_CONFIGFS --enable USB_CONFIGFS_ACM \
