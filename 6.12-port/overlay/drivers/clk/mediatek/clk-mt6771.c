@@ -1043,12 +1043,12 @@ static const struct mtk_gate_regs apmixed_cg_regs = {
 		.parent_name = _parent,			\
 		.regs = &apmixed_cg_regs,		\
 		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_setclr_inv,		\
+		.ops = &mtk_clk_gate_ops_no_setclr_inv,	\
 	}
 
 #define GATE_APMIXED_FLAGS(_id, _name, _parent, _shift, _flags) \
 	GATE_MTK_FLAGS(_id, _name, _parent, &apmixed_cg_regs, _shift, \
-		&mtk_clk_gate_ops_setclr_inv, _flags)
+		&mtk_clk_gate_ops_no_setclr_inv, _flags)
 
 static const struct mtk_gate apmixed_clks[]  = {
 	/* AUDIO0 */
