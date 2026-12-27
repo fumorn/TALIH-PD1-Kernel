@@ -82,6 +82,10 @@ jobs:
             --enable MFD_MT6397 \
             --enable MFD_SYSCON \
             --enable REGULATOR --enable REGULATOR_MT6358 \
+            --enable BLOCK --enable SCSI --enable BLK_DEV_SD \
+            --enable SCSI_UFSHCD --enable SCSI_UFSHCD_PLATFORM \
+            --enable SCSI_UFS_MEDIATEK --enable PHY_MTK_UFS \
+            --enable PM \
             --enable MULTIUSER --enable FUTEX --enable EPOLL \
             --enable PINCTRL --enable PINCTRL_MT6771 \
             --enable WATCHDOG \
