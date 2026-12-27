@@ -1052,8 +1052,8 @@ static const struct mtk_gate_regs apmixed_cg_regs = {
 
 static const struct mtk_gate apmixed_clks[]  = {
 	/* AUDIO0 */
-	GATE_APMIXED(APMIXED_SSUSB26M, "apmixed_ssusb26m", "f_f26m_ck",
-		4),
+	GATE_APMIXED_FLAGS(APMIXED_SSUSB26M, "apmixed_ssusb26m", "f_f26m_ck",
+		4, CLK_IS_CRITICAL),
 	GATE_APMIXED_FLAGS(APMIXED_APPLL26M, "apmixed_appll26m", "f_f26m_ck",
 		5, CLK_IS_CRITICAL),
 	GATE_APMIXED(APMIXED_MIPIC0_26M, "apmixed_mipic026m", "f_f26m_ck",
