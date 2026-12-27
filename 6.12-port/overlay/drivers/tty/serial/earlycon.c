@@ -338,11 +338,10 @@ int __init of_setup_earlycon(const struct earlycon_id *match,
 #define RAMOOPS_EARLY_SIZE 0x1000UL
 #define RAMOOPS_EARLY_PAGE_SIZE 0x1000UL
 #define RAMOOPS_EARLY_PAGE_OFFSET 0x100UL
-#define RAMOOPS_EARLY_DATA_SIZE (RAMOOPS_EARLY_PAGE_SIZE - RAMOOPS_EARLY_PAGE_OFFSET)
-#define RAMOOPS_EARLY_DATA_TOTAL \
-	(RAMOOPS_EARLY_SIZE / RAMOOPS_EARLY_PAGE_SIZE * RAMOOPS_EARLY_DATA_SIZE)
+#define RAMOOPS_EARLY_DATA_SIZE (RAMOOPS_EARLY_SIZE - RAMOOPS_EARLY_PAGE_OFFSET)
 
 static char *ramoops_early_buf;
+static volatile unsigned int *ramoops_early_dbgc;
 static unsigned int ramoops_early_pos;
 
 static void ramoops_early_write(struct console *con, const char *s,
@@ -350,13 +349,12 @@ static void ramoops_early_write(struct console *con, const char *s,
 {
 	unsigned int i;
 
-	for (i = 0; i < count && ramoops_early_pos < RAMOOPS_EARLY_DATA_TOTAL; i++) {
-		unsigned int page = ramoops_early_pos / RAMOOPS_EARLY_DATA_SIZE;
-		unsigned int off = ramoops_early_pos % RAMOOPS_EARLY_DATA_SIZE;
-
-		ramoops_early_buf[page * RAMOOPS_EARLY_PAGE_SIZE + off] = s[i];
+	for (i = 0; i < count; i++) {
+		ramoops_early_buf[ramoops_early_pos % RAMOOPS_EARLY_DATA_SIZE] = s[i];
 		ramoops_early_pos++;
 	}
+	if (ramoops_early_dbgc)
+		ramoops_early_dbgc[3] = ramoops_early_pos;
 }
 
 static int __init ramoops_earlycon_setup(struct earlycon_device *device,
@@ -371,10 +369,13 @@ static int __init ramoops_earlycon_setup(struct earlycon_device *device,
 	dbgc[0] = 0x43474244; /* DBGC */
 	dbgc[1] = 0;
 	dbgc[2] = 0x1000;
+	dbgc[3] = 0;
+	ramoops_early_dbgc = dbgc;
 	ramoops_early_buf = (char *)base + RAMOOPS_EARLY_OFFSET + RAMOOPS_EARLY_PAGE_OFFSET;
 	ramoops_early_pos = 0;
-	for (i = 0; hdrstr[i] && ramoops_early_pos < RAMOOPS_EARLY_DATA_TOTAL; i++)
+	for (i = 0; hdrstr[i] && ramoops_early_pos < RAMOOPS_EARLY_DATA_SIZE; i++)
 		ramoops_early_buf[ramoops_early_pos++] = hdrstr[i];
+	dbgc[3] = ramoops_early_pos;
 	device->con->write = ramoops_early_write;
 	return 0;
 }
