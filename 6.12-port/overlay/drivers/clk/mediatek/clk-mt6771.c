@@ -619,9 +619,12 @@ static const struct mtk_mux top_muxes[]  = {
 #if 0/*MT_CCF_BRINGUP*/
 #else
 	/* CLK_CFG_0 */
-	MUX_CLR_SET_UPD(TOP_MUX_AXI, "axi_sel", axi_parents, CK_CFG_0,
+	GATE_CLR_SET_UPD_FLAGS(TOP_MUX_AXI, "axi_sel", axi_parents,
+		CK_CFG_0,
 		CK_CFG_0_SET, CK_CFG_0_CLR, 0, 2,
-		INVALID_UPDATE_REG, INVALID_UPDATE_SHIFT),
+		0, INVALID_UPDATE_REG, INVALID_UPDATE_SHIFT,
+		CLK_IS_CRITICAL | CLK_SET_RATE_PARENT,
+		mtk_mux_clr_set_upd_ops),
 	MUX_GATE_CLR_SET_UPD(TOP_MUX_MM, "mm_sel", mm_parents, CK_CFG_0,
 		CK_CFG_0_SET, CK_CFG_0_CLR, 8, 3, 15, CLK_CFG_UPDATE, 1),
 	MUX_GATE_CLR_SET_UPD(TOP_MUX_IMG, "img_sel", img_parents, CK_CFG_0,
@@ -681,9 +684,10 @@ static const struct mtk_mux top_muxes[]  = {
 	MUX_GATE_CLR_SET_UPD(TOP_MUX_AUD_INTBUS, "aud_intbus_sel",
 		aud_intbus_parents, CK_CFG_5, CK_CFG_5_SET, CK_CFG_5_CLR,
 		8, 2, 15, CLK_CFG_UPDATE, 21),
-	MUX_GATE_CLR_SET_UPD(TOP_MUX_PMICSPI, "pmicspi_sel",
+	MUX_GATE_CLR_SET_UPD_FLAGS(TOP_MUX_PMICSPI, "pmicspi_sel",
 		pmicspi_parents, CK_CFG_5, CK_CFG_5_SET, CK_CFG_5_CLR,
-		16, 2, 23, CLK_CFG_UPDATE, 22),
+		16, 2, 23, CLK_CFG_UPDATE, 22,
+		CLK_IS_CRITICAL | CLK_SET_RATE_PARENT),
 	MUX_GATE_CLR_SET_UPD(TOP_MUX_FPWRAP_ULPOSC, "fpwrap_ulposc_sel",
 		fpwrap_ulposc_parents, CK_CFG_5, CK_CFG_5_SET, CK_CFG_5_CLR,
 		24, 2, 31, CLK_CFG_UPDATE, 23),
@@ -691,8 +695,9 @@ static const struct mtk_mux top_muxes[]  = {
 	/* CLK_CFG_6 */
 	MUX_GATE_CLR_SET_UPD(TOP_MUX_ATB, "atb_sel", atb_parents, CK_CFG_6,
 		CK_CFG_6_SET, CK_CFG_6_CLR, 0, 2, 7, CLK_CFG_UPDATE, 24),
-	MUX_GATE_CLR_SET_UPD(TOP_MUX_SSPM, "sspm_sel", sspm_parents, CK_CFG_6,
-		CK_CFG_6_SET, CK_CFG_6_CLR, 8, 3, 15, CLK_CFG_UPDATE, 25),
+	MUX_GATE_CLR_SET_UPD_FLAGS(TOP_MUX_SSPM, "sspm_sel", sspm_parents,
+		CK_CFG_6, CK_CFG_6_SET, CK_CFG_6_CLR, 8, 3, 15,
+		CLK_CFG_UPDATE, 25, CLK_IS_CRITICAL | CLK_SET_RATE_PARENT),
 	MUX_GATE_CLR_SET_UPD(TOP_MUX_DPI0, "dpi0_sel", dpi0_parents, CK_CFG_6,
 		CK_CFG_6_SET, CK_CFG_6_CLR, 16, 4, 23, CLK_CFG_UPDATE, 26),
 	MUX_GATE_CLR_SET_UPD(TOP_MUX_SCAM, "scam_sel", scam_parents, CK_CFG_6,
@@ -708,8 +713,9 @@ static const struct mtk_mux top_muxes[]  = {
 	MUX_GATE_CLR_SET_UPD(TOP_MUX_SSUSB_TOP_XHCI, "ssusb_top_xhci_sel",
 		ssusb_top_xhci_parents, CK_CFG_7, CK_CFG_7_SET, CK_CFG_7_CLR,
 		16, 2, 23, CLK_CFG_UPDATE, 30),
-	MUX_GATE_CLR_SET_UPD(TOP_MUX_SPM, "spm_sel", spm_parents, CK_CFG_7,
-		CK_CFG_7_SET, CK_CFG_7_CLR, 24, 1, 31, CLK_CFG_UPDATE1, 0),
+	MUX_GATE_CLR_SET_UPD_FLAGS(TOP_MUX_SPM, "spm_sel", spm_parents,
+		CK_CFG_7, CK_CFG_7_SET, CK_CFG_7_CLR, 24, 1, 31,
+		CLK_CFG_UPDATE1, 0, CLK_IS_CRITICAL | CLK_SET_RATE_PARENT),
 
 	/* CLK_CFG_8 */
 	MUX_GATE_CLR_SET_UPD(TOP_MUX_I2C, "i2c_sel", i2c_parents, CK_CFG_8,
@@ -801,6 +807,14 @@ static const struct mtk_gate_regs infra3_cg_regs = {
 		.shift = _shift,			\
 		.ops = &mtk_clk_gate_ops_setclr,	\
 	}
+
+#define GATE_INFRA2_FLAGS(_id, _name, _parent, _shift, _flags) \
+	GATE_MTK_FLAGS(_id, _name, _parent, &infra2_cg_regs, _shift, \
+		&mtk_clk_gate_ops_setclr, _flags)
+
+#define GATE_INFRA3_FLAGS(_id, _name, _parent, _shift, _flags) \
+	GATE_MTK_FLAGS(_id, _name, _parent, &infra3_cg_regs, _shift, \
+		&mtk_clk_gate_ops_setclr, _flags)
 
 static const struct mtk_gate infra_clks[]  = {
 	/* INFRA0 */
@@ -940,12 +954,12 @@ static const struct mtk_gate infra_clks[]  = {
 		"fufs_sel", 13),
 	GATE_INFRA2(INFRACFG_AO_MD32_BCLK_CG, "infra_md32_bclk",
 		"axi_sel", 14),
-	GATE_INFRA2(INFRACFG_AO_SSPM_CG, "infra_sspm",
-		"sspm_sel", 15),
+	GATE_INFRA2_FLAGS(INFRACFG_AO_SSPM_CG, "infra_sspm",
+		"sspm_sel", 15, CLK_IS_CRITICAL),
 	GATE_INFRA2(INFRACFG_AO_UNIPRO_MBIST_CG, "infra_unipro_mbist",
 		"axi_sel", 16),
-	GATE_INFRA2(INFRACFG_AO_SSPM_BUS_HCLK_CG, "infra_sspm_bus_hclk",
-		"axi_sel", 17),
+	GATE_INFRA2_FLAGS(INFRACFG_AO_SSPM_BUS_HCLK_CG, "infra_sspm_bus_hclk",
+		"axi_sel", 17, CLK_IS_CRITICAL),
 	GATE_INFRA2(INFRACFG_AO_I2C5_CG, "infra_i2c5",
 		"i2c_sel", 18),
 	GATE_INFRA2(INFRACFG_AO_I2C5_ARBITER_CG, "infra_i2c5_arbiter",
@@ -979,10 +993,10 @@ static const struct mtk_gate infra_clks[]  = {
 		"msdc50_0_sel", 1),
 	GATE_INFRA3(INFRACFG_AO_MSDC2_SELF_CG, "infra_msdc2_self",
 		"msdc50_0_sel", 2),
-	GATE_INFRA3(INFRACFG_AO_SSPM_26M_SELF_CG, "infra_sspm_26m_self",
-		"f_f26m_ck", 3),
-	GATE_INFRA3(INFRACFG_AO_SSPM_32K_SELF_CG, "infra_sspm_32k_self",
-		"f_f26m_ck", 4),
+	GATE_INFRA3_FLAGS(INFRACFG_AO_SSPM_26M_SELF_CG, "infra_sspm_26m_self",
+		"f_f26m_ck", 3, CLK_IS_CRITICAL),
+	GATE_INFRA3_FLAGS(INFRACFG_AO_SSPM_32K_SELF_CG, "infra_sspm_32k_self",
+		"f_f26m_ck", 4, CLK_IS_CRITICAL),
 	GATE_INFRA3(INFRACFG_AO_UFS_AXI_CG, "infra_ufs_axi",
 		"axi_sel", 5),
 	GATE_INFRA3(INFRACFG_AO_I2C6_CG, "infra_i2c6",
@@ -1028,12 +1042,16 @@ static const struct mtk_gate_regs apmixed_cg_regs = {
 		.ops = &mtk_clk_gate_ops_setclr_inv,		\
 	}
 
+#define GATE_APMIXED_FLAGS(_id, _name, _parent, _shift, _flags) \
+	GATE_MTK_FLAGS(_id, _name, _parent, &apmixed_cg_regs, _shift, \
+		&mtk_clk_gate_ops_setclr_inv, _flags)
+
 static const struct mtk_gate apmixed_clks[]  = {
 	/* AUDIO0 */
 	GATE_APMIXED(APMIXED_SSUSB26M, "apmixed_ssusb26m", "f_f26m_ck",
 		4),
-	GATE_APMIXED(APMIXED_APPLL26M, "apmixed_appll26m", "f_f26m_ck",
-		5),
+	GATE_APMIXED_FLAGS(APMIXED_APPLL26M, "apmixed_appll26m", "f_f26m_ck",
+		5, CLK_IS_CRITICAL),
 	GATE_APMIXED(APMIXED_MIPIC0_26M, "apmixed_mipic026m", "f_f26m_ck",
 		6),
 	GATE_APMIXED(APMIXED_MDPLLGP26M, "apmixed_mdpll26m", "f_f26m_ck",
@@ -1285,5 +1303,3 @@ static void __init mtk_apmixedsys_init(struct device_node *node)
 }
 CLK_OF_DECLARE_DRIVER(mtk_apmixedsys, "mediatek,apmixed",
 		mtk_apmixedsys_init);
-
-
