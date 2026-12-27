@@ -80,6 +80,7 @@ jobs:
             --enable RESET_CONTROLLER \
             --enable MTK_PMIC_WRAP \
             --enable MFD_MT6397 \
+            --enable MFD_SYSCON \
             --enable REGULATOR --enable REGULATOR_MT6358 \
             --enable MULTIUSER --enable FUTEX --enable EPOLL \
             --enable PINCTRL --enable PINCTRL_MT6771 \
