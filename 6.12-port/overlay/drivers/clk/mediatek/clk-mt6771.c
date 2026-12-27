@@ -816,16 +816,20 @@ static const struct mtk_gate_regs infra3_cg_regs = {
 	GATE_MTK_FLAGS(_id, _name, _parent, &infra3_cg_regs, _shift, \
 		&mtk_clk_gate_ops_setclr, _flags)
 
+#define GATE_INFRA0_FLAGS(_id, _name, _parent, _shift, _flags) \
+	GATE_MTK_FLAGS(_id, _name, _parent, &infra0_cg_regs, _shift, \
+		&mtk_clk_gate_ops_setclr, _flags)
+
 static const struct mtk_gate infra_clks[]  = {
 	/* INFRA0 */
-	GATE_INFRA0(INFRACFG_AO_PMIC_CG_TMR, "infra_pmic_tmr",
-		"axi_sel", 0),
-	GATE_INFRA0(INFRACFG_AO_PMIC_CG_AP, "infra_pmic_ap",
-		"axi_sel", 1),
-	GATE_INFRA0(INFRACFG_AO_PMIC_CG_MD, "infra_pmic_md",
-		"axi_sel", 2),
-	GATE_INFRA0(INFRACFG_AO_PMIC_CG_CONN, "infra_pmic_conn",
-		"axi_sel", 3),
+	GATE_INFRA0_FLAGS(INFRACFG_AO_PMIC_CG_TMR, "infra_pmic_tmr",
+		"axi_sel", 0, CLK_IS_CRITICAL),
+	GATE_INFRA0_FLAGS(INFRACFG_AO_PMIC_CG_AP, "infra_pmic_ap",
+		"axi_sel", 1, CLK_IS_CRITICAL),
+	GATE_INFRA0_FLAGS(INFRACFG_AO_PMIC_CG_MD, "infra_pmic_md",
+		"axi_sel", 2, CLK_IS_CRITICAL),
+	GATE_INFRA0_FLAGS(INFRACFG_AO_PMIC_CG_CONN, "infra_pmic_conn",
+		"axi_sel", 3, CLK_IS_CRITICAL),
 	GATE_INFRA0(INFRACFG_AO_SCPSYS_CG, "infra_scp",
 		"axi_sel", 4),
 	GATE_INFRA0(INFRACFG_AO_SEJ_CG, "infra_sej",
