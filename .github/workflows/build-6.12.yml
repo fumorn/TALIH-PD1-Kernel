@@ -76,6 +76,7 @@ jobs:
             --enable ARCH_MEDIATEK \
             --enable SMP --set-val NR_CPUS 8 \
             --enable COMMON_CLK \
+            --enable COMMON_CLK_MT6771 \
             --enable RESET_CONTROLLER \
             --enable MTK_PMIC_WRAP \
             --enable MFD_MT6397 \
@@ -84,6 +85,7 @@ jobs:
             --enable PINCTRL --enable PINCTRL_MT6771 \
             --enable WATCHDOG \
             --enable MISC_FILESYSTEMS --enable PSTORE --enable PSTORE_RAM --enable PSTORE_CONSOLE \
+            --enable DEBUG_FS \
             --enable ARM64_4K_PAGES --enable ARM64_VA_BITS_39 \
             --disable ARM64_VA_BITS_48 --disable ARM64_VA_BITS_52 \
             --disable ARM64_RANDOMIZE_TEXT_OFFSET \
