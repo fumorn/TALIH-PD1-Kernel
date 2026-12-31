@@ -83,7 +83,7 @@ jobs:
             --enable MFD_SYSCON \
             --enable REGULATOR --enable REGULATOR_MT6358 \
             --enable BLOCK --enable SCSI --enable BLK_DEV_SD \
-            --enable EXT4_FS --enable BLK_DEV_DM \
+            --enable EXT4_FS --enable MD --enable BLK_DEV_DM \
             --enable SCSI_UFSHCD --enable SCSI_UFSHCD_PLATFORM \
             --enable SCSI_UFS_MEDIATEK --enable PHY_MTK_UFS \
             --enable PM \
