@@ -87,7 +87,11 @@ jobs:
             --enable ANDROID_BINDER_IPC --enable ANDROID_BINDERFS \
             --enable SECURITY --enable SECURITY_NETWORK --enable SECURITY_SELINUX \
             --enable SECURITY_SELINUX_DEVELOP --enable AUDIT --enable NET --enable INET \
+            --enable SECURITYFS --enable EXT4_FS_SECURITY \
+            --enable DEFAULT_SECURITY_SELINUX --disable DEFAULT_SECURITY_DAC \
+            --set-str LSM "lockdown,yama,loadpin,safesetid,selinux" \
             --enable FUSE_FS --enable BLK_DEV_LOOP --enable DM_VERITY --enable DM_CRYPT \
+            --enable FS_VERITY --enable OVERLAY_FS --enable USB_CONFIGFS_F_FS \
             --enable FS_ENCRYPTION --enable FS_ENCRYPTION_INLINE_CRYPT \
             --enable BLK_INLINE_ENCRYPTION --enable BLK_INLINE_ENCRYPTION_FALLBACK \
             --enable CRYPTO_XTS --enable CRYPTO_SHA256 --enable CRYPTO_AES --enable CRYPTO_SHA1 \
