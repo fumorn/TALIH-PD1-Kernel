@@ -83,6 +83,7 @@ jobs:
             --enable IIO --enable MEDIATEK_MT6359_AUXADC \
             --enable RTC_CLASS --enable RTC_DRV_MT6397 \
             --enable INPUT --enable KEYBOARD_MTK_PMIC \
+            --enable I2C --enable I2C_MT65XX --enable I2C_CHARDEV \
             --enable MFD_SYSCON \
             --enable REGULATOR --enable REGULATOR_MT6358 \
             --enable BLOCK --enable SCSI --enable BLK_DEV_SD \
