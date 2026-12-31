@@ -20,6 +20,11 @@
 #define MTK_WDT_STATUS		0x000c
 #define MTK_WDT_INTERVAL	0x0010
 #define MTK_WDT_RESTART_KEY	0x1971
+#define MTK_WDT_MODE_EN		(1U << 0)
+#define MTK_WDT_MODE_IRQ_EN	(1U << 3)
+#define MTK_WDT_MODE_AUTO_START	(1U << 4)
+#define MTK_WDT_MODE_DUAL_EN	(1U << 6)
+#define MTK_WDT_MODE_KEY	0x22000000U
 
 static void __iomem *mtk_wdt_base;
 static struct delayed_work mtk_wdt_ping_work;
@@ -35,6 +40,24 @@ static void mtk_wdt_ping_work_fn(struct work_struct *work)
 {
 	mtk_wdt_ping_now();
 	schedule_delayed_work(&mtk_wdt_ping_work, msecs_to_jiffies(500));
+}
+
+/*
+ * The preloader/LK leaves TOPRGU WDT running with a ~30s timeout.  The 4.14
+ * vendor driver disables it in probe (mtk_wdt_stop); do the same here so the
+ * kernel is not reset silently after 30 seconds of uptime.  WDT_MODE writes
+ * must carry WDT_MODE_KEY, and writing WDT_MODE clears WDT_STATUS.
+ */
+static void mtk_wdt_disable(void)
+{
+	u32 reg;
+
+	reg = readl(mtk_wdt_base + MTK_WDT_MODE);
+	reg &= ~(MTK_WDT_MODE_EN | MTK_WDT_MODE_IRQ_EN |
+		 MTK_WDT_MODE_AUTO_START | MTK_WDT_MODE_DUAL_EN);
+	reg |= MTK_WDT_MODE_KEY;
+	writel(reg, mtk_wdt_base + MTK_WDT_MODE);
+	(void)readl(mtk_wdt_base + MTK_WDT_MODE);
 }
 
 static int __init mtk_wdt_ping_early(void)
@@ -60,6 +83,10 @@ static int __init mtk_wdt_ping_init(void)
 		readl(mtk_wdt_base + MTK_WDT_LENGTH),
 		readl(mtk_wdt_base + MTK_WDT_STATUS),
 		readl(mtk_wdt_base + MTK_WDT_INTERVAL));
+
+	mtk_wdt_disable();
+	pr_info("mtk_wdt_ping: disabled, mode now=%08x\n",
+		readl(mtk_wdt_base + MTK_WDT_MODE));
 
 	INIT_DELAYED_WORK(&mtk_wdt_ping_work, mtk_wdt_ping_work_fn);
 	schedule_delayed_work(&mtk_wdt_ping_work, msecs_to_jiffies(500));
