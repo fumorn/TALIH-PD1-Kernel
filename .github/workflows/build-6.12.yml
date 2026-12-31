@@ -84,6 +84,14 @@ jobs:
             --enable RTC_CLASS --enable RTC_DRV_MT6397 \
             --enable INPUT --enable KEYBOARD_MTK_PMIC \
             --enable I2C --enable I2C_MT65XX --enable I2C_CHARDEV \
+            --enable ANDROID_BINDER_IPC --enable ANDROID_BINDERFS \
+            --enable SECURITY --enable SECURITY_NETWORK --enable SECURITY_SELINUX \
+            --enable SECURITY_SELINUX_DEVELOP --enable AUDIT --enable NET --enable INET \
+            --enable FUSE_FS --enable BLK_DEV_LOOP --enable DM_VERITY --enable DM_CRYPT \
+            --enable FS_ENCRYPTION --enable FS_ENCRYPTION_INLINE_CRYPT \
+            --enable BLK_INLINE_ENCRYPTION --enable BLK_INLINE_ENCRYPTION_FALLBACK \
+            --enable CRYPTO_XTS --enable CRYPTO_SHA256 --enable CRYPTO_AES --enable CRYPTO_SHA1 \
+            --enable CRYPTO_USER_API_HASH --enable CRYPTO_USER_API_SKCIPHER \
             --enable MFD_SYSCON \
             --enable REGULATOR --enable REGULATOR_MT6358 \
             --enable BLOCK --enable SCSI --enable BLK_DEV_SD \
