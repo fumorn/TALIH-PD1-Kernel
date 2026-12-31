@@ -80,6 +80,7 @@ jobs:
             --enable RESET_CONTROLLER \
             --enable MTK_PMIC_WRAP \
             --enable MFD_MT6397 \
+            --enable IIO --enable MEDIATEK_MT6359_AUXADC \
             --enable MFD_SYSCON \
             --enable REGULATOR --enable REGULATOR_MT6358 \
             --enable BLOCK --enable SCSI --enable BLK_DEV_SD \
