@@ -110,6 +110,7 @@ jobs:
             --enable IO_URING --enable CACHESTAT_SYSCALL --enable CHECKPOINT_RESTORE \
             --enable SECCOMP --enable PERF_EVENTS --enable PROFILING \
             --enable CROSS_MEMORY_ATTACH --enable SYSFS_SYSCALL --enable BPF_SYSCALL \
+            --enable COMPAT --enable KALLSYMS --enable KALLSYMS_ALL \
             --enable NAMESPACES --enable UTS_NS --enable IPC_NS --enable PID_NS --enable NET_NS \
             --enable CGROUPS --enable CGROUP_SCHED --enable CGROUP_CPUACCT --enable CGROUP_DEVICE \
             --enable CGROUP_FREEZER --enable CPUSETS --enable MEMCG --enable BLK_CGROUP \
