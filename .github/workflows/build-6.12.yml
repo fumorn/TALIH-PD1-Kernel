@@ -106,6 +106,10 @@ jobs:
             --enable MULTIUSER --enable FUTEX --enable EPOLL \
             --enable UNIX --enable SIGNALFD --enable TIMERFD --enable EVENTFD \
             --enable INOTIFY_USER --enable FHANDLE --enable POSIX_TIMERS --enable SHMEM \
+            --enable ADVISE_SYSCALLS --enable MEMBARRIER --enable RSEQ --enable AIO \
+            --enable IO_URING --enable CACHESTAT_SYSCALL --enable CHECKPOINT_RESTORE \
+            --enable SECCOMP --enable PERF_EVENTS --enable PROFILING \
+            --enable CROSS_MEMORY_ATTACH --enable SYSFS_SYSCALL --enable BPF_SYSCALL \
             --enable NAMESPACES --enable UTS_NS --enable IPC_NS --enable PID_NS --enable NET_NS \
             --enable CGROUPS --enable CGROUP_SCHED --enable CGROUP_CPUACCT --enable CGROUP_DEVICE \
             --enable CGROUP_FREEZER --enable CPUSETS --enable MEMCG --enable BLK_CGROUP \
