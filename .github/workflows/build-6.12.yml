@@ -114,6 +114,8 @@ jobs:
             --enable NAMESPACES --enable UTS_NS --enable IPC_NS --enable PID_NS --enable NET_NS \
             --enable CGROUPS --enable CGROUP_SCHED --enable CGROUP_CPUACCT --enable CGROUP_DEVICE \
             --enable CGROUP_FREEZER --enable CPUSETS --enable MEMCG --enable BLK_CGROUP \
+            --enable CPUSETS_V1 --enable CGROUP_PIDS --enable CGROUP_BPF \
+            --enable CGROUP_NET_CLASSID --enable CGROUP_NET_PRIO \
             --enable NETLINK_DIAG --enable PACKET --enable UNIX_DIAG \
             --enable KEY_DH_OPERATIONS --enable KEYS \
             --enable PINCTRL --enable PINCTRL_MT6771 \
