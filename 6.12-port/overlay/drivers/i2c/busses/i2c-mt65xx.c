@@ -267,6 +267,7 @@ struct mtk_i2c_compatible {
 	unsigned char dma_sync: 1;
 	unsigned char ltiming_adjust: 1;
 	unsigned char apdma_sync: 1;
+	unsigned char dt_div_reg: 1;
 	unsigned char max_dma_support;
 };
 
@@ -492,6 +493,7 @@ static const struct mtk_i2c_compatible mt6771_compat = {
 	.ltiming_adjust = 1,
 	.apdma_sync = 0,
 	.max_dma_support = 33,
+	.dt_div_reg = 1,
 };
 
 static const struct mtk_i2c_compatible mt8186_compat = {
@@ -615,6 +617,10 @@ static void mtk_i2c_init_hw(struct mtk_i2c *i2c)
 		ext_conf_val = i2c->ac_timing.ext;
 		mtk_i2c_writew(i2c, i2c->ac_timing.inter_clk_div,
 			       OFFSET_CLOCK_DIV);
+		if (i2c->dev_comp->dt_div_reg)
+			mtk_i2c_writew(i2c,
+				((i2c->clk_src_div - 1) << 8) |
+				(i2c->clk_src_div - 1), OFFSET_CLOCK_DIV);
 		mtk_i2c_writew(i2c, I2C_SCL_MIS_COMP_VALUE,
 			       OFFSET_SCL_MIS_COMP_POINT);
 		mtk_i2c_writew(i2c, i2c->ac_timing.sda_timing,
