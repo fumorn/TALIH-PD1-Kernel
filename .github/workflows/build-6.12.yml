@@ -104,6 +104,13 @@ jobs:
             --enable SCSI_UFS_MEDIATEK --enable PHY_MTK_UFS \
             --enable PM \
             --enable MULTIUSER --enable FUTEX --enable EPOLL \
+            --enable UNIX --enable SIGNALFD --enable TIMERFD --enable EVENTFD \
+            --enable INOTIFY_USER --enable FHANDLE --enable POSIX_TIMERS --enable SHMEM \
+            --enable NAMESPACES --enable UTS_NS --enable IPC_NS --enable PID_NS --enable NET_NS \
+            --enable CGROUPS --enable CGROUP_SCHED --enable CGROUP_CPUACCT --enable CGROUP_DEVICE \
+            --enable CGROUP_FREEZER --enable CPUSETS --enable MEMCG --enable BLK_CGROUP \
+            --enable NETLINK_DIAG --enable PACKET --enable UNIX_DIAG \
+            --enable KEY_DH_OPERATIONS --enable KEYS \
             --enable PINCTRL --enable PINCTRL_MT6771 \
             --enable WATCHDOG \
             --enable MISC_FILESYSTEMS --enable PSTORE --enable PSTORE_RAM --enable PSTORE_CONSOLE \
