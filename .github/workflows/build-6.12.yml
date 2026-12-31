@@ -116,6 +116,7 @@ jobs:
             --enable CGROUP_FREEZER --enable CPUSETS --enable MEMCG --enable BLK_CGROUP \
             --enable CPUSETS_V1 --enable CGROUP_PIDS --enable CGROUP_BPF \
             --enable CGROUP_NET_CLASSID --enable CGROUP_NET_PRIO \
+            --enable PSI \
             --enable NETLINK_DIAG --enable PACKET --enable UNIX_DIAG \
             --enable KEY_DH_OPERATIONS --enable KEYS \
             --enable PINCTRL --enable PINCTRL_MT6771 \
