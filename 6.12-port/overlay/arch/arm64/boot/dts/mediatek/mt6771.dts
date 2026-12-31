@@ -988,6 +988,7 @@
 				phandle = <0x68>;
 
 				buck_vdram1 {
+					regulator-always-on;
 					regulator-name = "vdram1";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x1fda4c>;
@@ -996,6 +997,7 @@
 				};
 
 				buck_vcore {
+					regulator-always-on;
 					regulator-name = "vcore";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x13bdb6>;
@@ -1004,6 +1006,7 @@
 				};
 
 				buck_vpa {
+					regulator-always-on;
 					regulator-name = "vpa";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x37b1d0>;
@@ -1012,6 +1015,7 @@
 				};
 
 				buck_vproc11 {
+					regulator-always-on;
 					regulator-name = "vproc11";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x13bdb6>;
@@ -1020,6 +1024,7 @@
 				};
 
 				buck_vproc12 {
+					regulator-always-on;
 					regulator-name = "vproc12";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x13bdb6>;
@@ -1028,6 +1033,7 @@
 				};
 
 				buck_vgpu {
+					regulator-always-on;
 					regulator-name = "vgpu";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x13bdb6>;
@@ -1036,6 +1042,7 @@
 				};
 
 				buck_vs2 {
+					regulator-always-on;
 					regulator-name = "vs2";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x1fda4c>;
@@ -1044,6 +1051,7 @@
 				};
 
 				buck_vmodem {
+					regulator-always-on;
 					regulator-name = "vmodem";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x13bdb6>;
@@ -1052,6 +1060,7 @@
 				};
 
 				buck_vs1 {
+					regulator-always-on;
 					regulator-name = "vs1";
 					regulator-min-microvolt = <0xf4240>;
 					regulator-max-microvolt = <0x277b6c>;
@@ -1060,6 +1069,7 @@
 				};
 
 				ldo_vdram2 {
+					regulator-always-on;
 					regulator-name = "vdram2";
 					regulator-min-microvolt = <0x927c0>;
 					regulator-max-microvolt = <0x1b7740>;
@@ -1068,6 +1078,7 @@
 				};
 
 				ldo_vsim1 {
+					regulator-always-on;
 					regulator-name = "vsim1";
 					regulator-min-microvolt = <0x19f0a0>;
 					regulator-max-microvolt = <0x2f4d60>;
@@ -1076,6 +1087,7 @@
 				};
 
 				ldo_vibr {
+					regulator-always-on;
 					regulator-name = "vibr";
 					regulator-min-microvolt = <0x124f80>;
 					regulator-max-microvolt = <0x325aa0>;
@@ -1084,6 +1096,7 @@
 				};
 
 				ldo_vrf12 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vrf12";
 					regulator-min-microvolt = <0x124f80>;
@@ -1093,6 +1106,7 @@
 				};
 
 				ldo_vio18 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vio18";
 					regulator-min-microvolt = <0x1b7740>;
@@ -1102,6 +1116,7 @@
 				};
 
 				ldo_vusb {
+					regulator-always-on;
 					regulator-name = "vusb";
 					regulator-min-microvolt = <0x2dc6c0>;
 					regulator-max-microvolt = <0x2f4d60>;
@@ -1110,6 +1125,7 @@
 				};
 
 				ldo_vcamio {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vcamio";
 					regulator-min-microvolt = <0x1b7740>;
@@ -1119,6 +1135,7 @@
 				};
 
 				ldo_vcamd {
+					regulator-always-on;
 					regulator-name = "vcamd";
 					regulator-min-microvolt = <0xdbba0>;
 					regulator-max-microvolt = <0x1b7740>;
@@ -1127,6 +1144,7 @@
 				};
 
 				ldo_vcn18 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vcn18";
 					regulator-min-microvolt = <0x1b7740>;
@@ -1136,6 +1154,7 @@
 				};
 
 				ldo_vfe28 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vfe28";
 					regulator-min-microvolt = <0x2ab980>;
@@ -1145,6 +1164,7 @@
 				};
 
 				ldo_vsram_proc11 {
+					regulator-always-on;
 					regulator-name = "vsram_proc11";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x13bdb6>;
@@ -1153,6 +1173,7 @@
 				};
 
 				ldo_vcn28 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vcn28";
 					regulator-min-microvolt = <0x2ab980>;
@@ -1162,6 +1183,7 @@
 				};
 
 				ldo_vsram_others {
+					regulator-always-on;
 					regulator-name = "vsram_others";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x13bdb6>;
@@ -1170,6 +1192,7 @@
 				};
 
 				ldo_vsram_gpu {
+					regulator-always-on;
 					regulator-name = "vsram_gpu";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x13bdb6>;
@@ -1178,6 +1201,7 @@
 				};
 
 				ldo_vxo22 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vxo22";
 					regulator-min-microvolt = <0x2191c0>;
@@ -1187,6 +1211,7 @@
 				};
 
 				ldo_vefuse {
+					regulator-always-on;
 					regulator-name = "vefuse";
 					regulator-min-microvolt = <0x19f0a0>;
 					regulator-max-microvolt = <0x1cfde0>;
@@ -1195,6 +1220,7 @@
 				};
 
 				ldo_vaux18 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vaux18";
 					regulator-min-microvolt = <0x1b7740>;
@@ -1204,6 +1230,7 @@
 				};
 
 				ldo_vmch {
+					regulator-always-on;
 					regulator-name = "vmch";
 					regulator-min-microvolt = <0x2c4020>;
 					regulator-max-microvolt = <0x325aa0>;
@@ -1212,6 +1239,7 @@
 				};
 
 				ldo_vbif28 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vbif28";
 					regulator-min-microvolt = <0x2ab980>;
@@ -1221,6 +1249,7 @@
 				};
 
 				ldo_vsram_proc12 {
+					regulator-always-on;
 					regulator-name = "vsram_proc12";
 					regulator-min-microvolt = <0x7a120>;
 					regulator-max-microvolt = <0x13bdb6>;
@@ -1229,6 +1258,7 @@
 				};
 
 				ldo_vcama1 {
+					regulator-always-on;
 					regulator-name = "vcama1";
 					regulator-min-microvolt = <0x1b7740>;
 					regulator-max-microvolt = <0x2dc6c0>;
@@ -1237,6 +1267,7 @@
 				};
 
 				ldo_vemc {
+					regulator-always-on;
 					regulator-name = "vemc";
 					regulator-min-microvolt = <0x2c4020>;
 					regulator-max-microvolt = <0x325aa0>;
@@ -1245,6 +1276,7 @@
 				};
 
 				ldo_vio28 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vio28";
 					regulator-min-microvolt = <0x2ab980>;
@@ -1254,6 +1286,7 @@
 				};
 
 				ldo_va12 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "va12";
 					regulator-min-microvolt = <0x124f80>;
@@ -1263,6 +1296,7 @@
 				};
 
 				ldo_vrf18 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vrf18";
 					regulator-min-microvolt = <0x1b7740>;
@@ -1272,6 +1306,7 @@
 				};
 
 				ldo_vcn33_bt {
+					regulator-always-on;
 					regulator-name = "vcn33_bt";
 					regulator-min-microvolt = <0x325aa0>;
 					regulator-max-microvolt = <0x3567e0>;
@@ -1280,6 +1315,7 @@
 				};
 
 				ldo_vcn33_wifi {
+					regulator-always-on;
 					regulator-name = "vcn33_wifi";
 					regulator-min-microvolt = <0x325aa0>;
 					regulator-max-microvolt = <0x3567e0>;
@@ -1288,6 +1324,7 @@
 				};
 
 				ldo_vcama2 {
+					regulator-always-on;
 					regulator-name = "vcama2";
 					regulator-min-microvolt = <0x1b7740>;
 					regulator-max-microvolt = <0x2dc6c0>;
@@ -1296,6 +1333,7 @@
 				};
 
 				ldo_vmc {
+					regulator-always-on;
 					regulator-name = "vmc";
 					regulator-min-microvolt = <0x1b7740>;
 					regulator-max-microvolt = <0x325aa0>;
@@ -1304,6 +1342,7 @@
 				};
 
 				ldo_vldo28 {
+					regulator-always-on;
 					regulator-name = "vldo28";
 					regulator-min-microvolt = <0x2ab980>;
 					regulator-max-microvolt = <0x2dc6c0>;
@@ -1312,6 +1351,7 @@
 				};
 
 				ldo_vaud28 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "vaud28";
 					regulator-min-microvolt = <0x2ab980>;
@@ -1321,6 +1361,7 @@
 				};
 
 				ldo_vsim2 {
+					regulator-always-on;
 					regulator-name = "vsim2";
 					regulator-min-microvolt = <0x19f0a0>;
 					regulator-max-microvolt = <0x2f4d60>;
@@ -1329,6 +1370,7 @@
 				};
 
 				ldo_va09 {
+					regulator-always-on;
 					compatible = "regulator-fixed";
 					regulator-name = "va09";
 					regulator-min-microvolt = <0xdbba0>;
