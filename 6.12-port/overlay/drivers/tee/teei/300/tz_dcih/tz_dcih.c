@@ -12,6 +12,7 @@
 #include <teei_id.h>
 #include "tz_dcih.h"
 #include <ut_drv.h>
+#include <isee_kernel_api.h>
 
 #define IMSG_TAG "[tz_dcih]"
 #include <imsg_log.h>
