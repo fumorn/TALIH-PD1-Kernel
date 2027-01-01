@@ -17,6 +17,7 @@
 #include <asm/page.h>
 #include <linux/debugfs.h>
 #include <linux/seq_file.h>
+#include <linux/workqueue.h>
 
 #include <teei_client_main.h>
 #ifdef CONFIG_MTK_TEE_SANITY
@@ -43,6 +44,53 @@ void teei_notify_log_fn(void)
 	complete(&teei_log_comp);
 }
 #endif
+
+static int teei_dump_count;
+
+static void teei_dump_log_now(void)
+{
+	struct tz_log_state *s = g_tz_log_state;
+	struct log_rb *log;
+	uint32_t put, alloc, sz, n, start, i;
+	char buf[257];
+
+	if (!s || !s->log)
+		return;
+	log = s->log;
+	put = log->put;
+	alloc = log->alloc;
+	sz = log->sz;
+	pr_err("[612_diag] tz_log put=0x%x alloc=0x%x sz=0x%x boot_put=0x%x\n",
+		put, alloc, sz, s->boot_log ? s->boot_log->put : 0);
+	if (put == 0 || sz == 0 || (sz & (sz - 1)) != 0 || sz > TZ_LOG_SIZE)
+		return;
+	n = put < 256 ? put : 256;
+	if (n > sz)
+		n = sz;
+	start = put - n;
+	for (i = 0; i < n; i++) {
+		char c = log->data[(start + i) & (sz - 1)];
+
+		buf[i] = (c >= 0x20 && c < 0x7f) ? c : '.';
+	}
+	buf[n] = '\0';
+	pr_err("[612_diag] tz_log[%u]: %s\n", n, buf);
+}
+
+static void teei_dump_work_fn(struct work_struct *work)
+{
+	teei_dump_log_now();
+	if (++teei_dump_count < 6)
+		schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(1500));
+}
+
+static DECLARE_DELAYED_WORK(teei_dump_work, teei_dump_work_fn);
+
+void teei_start_log_dump_timer(void)
+{
+	teei_dump_count = 0;
+	schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(1500));
+}
 
 static int __tz_driver_read_logs(struct tz_log_state *s, char *buffer,
 				uint32_t get, unsigned int cnt)
@@ -327,4 +375,3 @@ int tz_log_remove(struct platform_device *pdev)
 
 	return 0;
 }
-

@@ -29,7 +29,7 @@ static inline long teei_secure_call(u64 function_id,
 {
 	struct arm_smccc_res res;
 
-	arm_smccc_smc(function_id, arg0, arg1, arg2,
+	arm_smccc_smc((unsigned int)function_id, arg0, arg1, arg2,
 			0, 0, 0, 0, &res);
 
 	return res.a0;

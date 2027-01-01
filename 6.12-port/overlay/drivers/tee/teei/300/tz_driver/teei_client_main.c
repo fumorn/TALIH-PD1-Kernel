@@ -484,6 +484,7 @@ static void boot_stage1(unsigned long vfs_addr, unsigned long tlog_addr)
 
 	pr_err("[612_diag] boot_stage1 work queued, notify switch\n");
 	teei_notify_switch_fn();
+	teei_start_log_dump_timer();
 
 	down(&(boot_sema));
 	pr_err("[612_diag] boot_stage1 wait returned\n");
@@ -991,6 +992,7 @@ static int teei_probe(struct platform_device *pdev)
 		return -1;
 	}
 
+	pr_err("[612_diag] teei_probe ut_irq=%d ok\n", ut_irq);
 	return 0;
 }
 
