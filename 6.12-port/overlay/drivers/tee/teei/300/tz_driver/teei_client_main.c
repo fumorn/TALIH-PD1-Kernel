@@ -32,7 +32,7 @@ static int __init zmc_bypass_setup(struct reserved_mem *rmem)
 		(unsigned long long)rmem->size,
 		rmem->name ? rmem->name : "?");
 	if (rmem->size) {
-		memblock_free(rmem->base, rmem->size);
+		memblock_phys_free(rmem->base, rmem->size);
 		memblock_add(rmem->base, rmem->size);
 	}
 	return 0;
