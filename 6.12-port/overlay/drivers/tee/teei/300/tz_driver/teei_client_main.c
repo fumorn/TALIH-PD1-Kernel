@@ -22,6 +22,23 @@
 #include <linux/mod_devicetable.h>
 #include <linux/platform_device.h>
 #include <linux/of_platform.h>
+#include <linux/memblock.h>
+#include <linux/of_reserved_mem.h>
+
+static int __init zmc_bypass_setup(struct reserved_mem *rmem)
+{
+	pr_err("[612_diag] zmc bypass base=0x%llx size=0x%llx name=%s\n",
+		(unsigned long long)rmem->base,
+		(unsigned long long)rmem->size,
+		rmem->name ? rmem->name : "?");
+	if (rmem->size) {
+		memblock_free(rmem->base, rmem->size);
+		memblock_add(rmem->base, rmem->size);
+	}
+	return 0;
+}
+RESERVEDMEM_OF_DECLARE(zmc_bypass, "mediatek,zone_movable_cma",
+			   zmc_bypass_setup);
 
 #define TEEI_SWITCH_BIG_CORE
 
