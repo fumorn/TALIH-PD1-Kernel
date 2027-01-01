@@ -14,6 +14,7 @@
 #include <linux/interrupt.h>
 #include <linux/of_irq.h>
 #include <linux/cpu.h>
+#include <linux/smp.h>
 #include <linux/notifier.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
@@ -231,7 +232,11 @@ int teei_smc(unsigned long long smc_id, unsigned long long p1,
 	unsigned long long smc_type = 2;
 	int retVal = 0;
 
+	pr_err("[612_diag] teei_smc enter id=0x%llx p1=0x%llx p2=0x%llx p3=0x%llx cpu=%d\n",
+		smc_id, p1, p2, p3, smp_processor_id());
 	smc_type = teei_secure_call(smc_id, p1, p2, p3);
+	pr_err("[612_diag] teei_smc ret id=0x%llx smc_type=0x%llx\n",
+		smc_id, smc_type);
 	while (1) {
 		if (smc_type == SMC_CALL_INTERRUPTED_IRQ)
 			smc_type = teei_secure_call(NT_SCHED_T, 0, 0, 0);
@@ -262,5 +267,3 @@ int register_ut_irq_handler(int irq)
 	return request_irq(irq, ut_drv_irq_handler,
 				0, "tz_drivers_service", NULL);
 }
-
-

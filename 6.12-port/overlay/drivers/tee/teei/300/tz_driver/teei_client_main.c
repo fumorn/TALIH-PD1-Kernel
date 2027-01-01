@@ -16,6 +16,7 @@
 #include <asm/cputype.h>
 #include <linux/cpu.h>
 #include <linux/uaccess.h>
+#include <linux/smp.h>
 #include <linux/cdev.h>
 #include <linux/delay.h>
 #include <linux/mod_devicetable.h>
@@ -468,6 +469,9 @@ static void boot_stage1(unsigned long vfs_addr, unsigned long tlog_addr)
 {
 	int retVal = 0;
 
+	pr_err("[612_diag] boot_stage1 vfs_addr=0x%lx tlog_addr=0x%lx cpu=%d\n",
+		vfs_addr, tlog_addr, smp_processor_id());
+
 	switch_input_index = ((unsigned long)switch_input_index  + 1) % 10000;
 
 	retVal = add_work_entry(SMC_CALL_TYPE, N_INIT_T_BOOT_STAGE1,
@@ -478,9 +482,11 @@ static void boot_stage1(unsigned long vfs_addr, unsigned long tlog_addr)
 		return;
 	}
 
+	pr_err("[612_diag] boot_stage1 work queued, notify switch\n");
 	teei_notify_switch_fn();
 
 	down(&(boot_sema));
+	pr_err("[612_diag] boot_stage1 wait returned\n");
 }
 
 long teei_create_drv_shm(void)
@@ -557,6 +563,10 @@ static int init_teei_framework(void)
 		return TEEI_BOOT_ERROR_CREATE_VFS_ADDR;
 
 	TEEI_BOOT_FOOTPRINT("TEEI VFS Buffer Created");
+	pr_err("[612_diag] init_teei_framework vfs_va=0x%lx vfs_pa=0x%llx tlog_pa=0x%llx cpu=%d\n",
+		boot_vfs_addr,
+		(unsigned long long)virt_to_phys((void *)boot_vfs_addr),
+		(unsigned long long)tz_log_buf_pa, smp_processor_id());
 
 	cpus_read_lock();
 
