@@ -29,15 +29,21 @@
 
 #define SOTER_SHM_NUM_PRIV_PAGES	1
 
-static struct reserved_mem *reserved_mem;
+/*
+ * 6.12 keeps reserved_mem_array in __initdata and replaces it in
+ * alloc_reserved_mem_array(), so the struct reserved_mem pointer passed to
+ * the OF callback becomes stale after free_initmem().  Save the values.
+ */
+static phys_addr_t soter_shm_base;
+static phys_addr_t soter_shm_size;
 static atomic_t is_shm_pool_available = ATOMIC_INIT(0);
 static DECLARE_COMPLETION(shm_pool_registered);
 
 int teei_new_capi_init(void)
 {
-	if (reserved_mem) {
-		int ret = soter_register_shm_pool(
-				reserved_mem->base, reserved_mem->size);
+	if (soter_shm_size) {
+		int ret = soter_register_shm_pool(soter_shm_base,
+						 (int)soter_shm_size);
 
 		if (!ret) {
 			atomic_set(&is_shm_pool_available, 1);
@@ -158,13 +164,13 @@ soter_config_shm_memremap(void **memremaped_shm)
 	struct tee_shm_pool_mem_info priv_info;
 	struct tee_shm_pool_mem_info dmabuf_info;
 
-	if (!reserved_mem) {
+	if (!soter_shm_size) {
 		IMSG_ERROR("cannot find reserved memory in device tree\n");
 		return ERR_PTR(-EINVAL);
 	}
 
-	paddr = reserved_mem->base;
-	size = reserved_mem->size;
+	paddr = soter_shm_base;
+	size = soter_shm_size;
 	IMSG_INFO("reserved memory @ 0x%llx, size %zx\n",
 		(unsigned long long)paddr, size);
 
@@ -269,7 +275,8 @@ module_exit(soter_driver_exit);
 
 static int __init shared_mem_pool_setup(struct reserved_mem *rmem)
 {
-	reserved_mem = rmem;
+	soter_shm_base = rmem->base;
+	soter_shm_size = rmem->size;
 	return 0;
 }
 RESERVEDMEM_OF_DECLARE(soter_shared_mem, "microtrust,shared_mem",
