@@ -21,6 +21,7 @@
 #include <linux/jiffies.h>
 #include <linux/io.h>
 #include <linux/ktime.h>
+#include <linux/string.h>
 
 #include <teei_client_main.h>
 #ifdef CONFIG_MTK_TEE_SANITY
@@ -31,6 +32,11 @@
 #include "log_perf.h"
 
 struct tz_log_state *g_tz_log_state;
+
+extern int teei_fixed_addr;
+extern u64 teei_diag_vfs_pa;
+
+#define TEEI_FIXED_TLOG_PA	0xbfc40000UL
 
 #ifdef CONFIG_MICROTRUST_TZ_LOG
 static struct completion teei_log_comp;
@@ -161,16 +167,28 @@ static void teei_dump_log_now(void)
 		u32 alloc = READ_ONCE(log->alloc);
 		u32 sz = READ_ONCE(log->sz);
 		u32 end = TZ_LOG_SIZE;
+		u32 vfs_nz = 0;
+		u64 vfs_h = 0;
 		long long t = -1;
 
 		if (teei_diag_smc_ns)
 			t = (ktime_get_ns() - teei_diag_smc_ns) / 1000000LL;
 		while (end > 0 && base[end - 1] == 0)
 			end--;
-		if (teei_dump_count == 0 || (teei_dump_count % 20) == 0 ||
-		    end != teei_printed_end)
-			pr_err("[612_tee] t=%lldms p=%d put=0x%x alloc=0x%x sz=0x%x end=0x%x\n",
-			       t, teei_dump_count, put, alloc, sz, end);
+		if (teei_diag_vfs_pa) {
+			u8 *vp = phys_to_virt(teei_diag_vfs_pa);
+			int k;
+
+			for (k = 0; k < 4096; k++) {
+				if (vp[k])
+					vfs_nz++;
+			}
+			vfs_h = teei_hash_bytes(vp, 4096);
+		}
+		if (teei_dump_count < 120 || end != teei_printed_end)
+			pr_err("[612_tee] t=%lldms p=%d put=0x%x alloc=0x%x sz=0x%x end=0x%x vfs_nz=%u vfs_h=0x%llx\n",
+			       t, teei_dump_count, put, alloc, sz, end,
+			       vfs_nz, vfs_h);
 		if (end > teei_printed_end &&
 		    teei_printed_total < TEEI_TLOG_PRINT_MAX) {
 			u32 start = teei_printed_end;
@@ -430,13 +448,19 @@ int tz_log_probe(struct platform_device *pdev)
 	s->dev = &pdev->dev;
 	s->get = 0;
 	s->read_get = 0;
-	s->log_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO | GFP_DMA,
-				   get_order(TZ_LOG_SIZE));
-	if (!s->log_pages) {
-		result = -ENOMEM;
-		goto error_alloc_log;
+	if (teei_fixed_addr) {
+		s->log = (struct log_rb *)phys_to_virt(TEEI_FIXED_TLOG_PA);
+		s->log_pages = virt_to_page(phys_to_virt(TEEI_FIXED_TLOG_PA));
+		memset(s->log, 0, TZ_LOG_SIZE);
+	} else {
+		s->log_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO | GFP_DMA,
+					   get_order(TZ_LOG_SIZE));
+		if (!s->log_pages) {
+			result = -ENOMEM;
+			goto error_alloc_log;
+		}
+		s->log = page_address(s->log_pages);
 	}
-	s->log = page_address(s->log_pages);
 
 	s->boot_log_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO | GFP_DMA,
 				   get_order(TZ_LOG_SIZE));
@@ -468,7 +492,8 @@ int tz_log_probe(struct platform_device *pdev)
 error_panic_notifier:
 	__free_pages(s->boot_log_pages, get_order(TZ_LOG_SIZE));
 error_alloc_boot_log:
-	__free_pages(s->log_pages, get_order(TZ_LOG_SIZE));
+	if (!teei_fixed_addr)
+		__free_pages(s->log_pages, get_order(TZ_LOG_SIZE));
 error_alloc_log:
 	kfree(s);
 	g_tz_log_state = NULL;
@@ -485,7 +510,8 @@ int tz_log_remove(struct platform_device *pdev)
 	atomic_notifier_chain_unregister(&panic_notifier_list,
 					 &s->panic_notifier);
 
-	__free_pages(s->log_pages, get_order(TZ_LOG_SIZE));
+	if (!teei_fixed_addr)
+		__free_pages(s->log_pages, get_order(TZ_LOG_SIZE));
 	__free_pages(s->boot_log_pages, get_order(TZ_LOG_SIZE));
 	kfree(s);
 	g_tz_log_state = NULL;

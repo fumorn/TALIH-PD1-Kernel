@@ -18,6 +18,8 @@
 #include <linux/uaccess.h>
 #include <linux/smp.h>
 #include <linux/cdev.h>
+#include <linux/init.h>
+#include <linux/io.h>
 #include <linux/delay.h>
 #include <linux/mod_devicetable.h>
 #include <linux/platform_device.h>
@@ -39,6 +41,24 @@ static int __init zmc_bypass_setup(struct reserved_mem *rmem)
 }
 RESERVEDMEM_OF_DECLARE(zmc_bypass, "mediatek,zone_movable_cma",
 			   zmc_bypass_setup);
+
+int teei_fixed_addr;
+u64 teei_diag_vfs_pa;
+
+#define TEEI_FIXED_VFS_PA	0xbfc80000UL
+#define TEEI_FIXED_RSV_BASE	0xbfc20000UL
+#define TEEI_FIXED_RSV_SIZE	0x000e0000UL
+
+static int __init teei_fixed_addr_setup(char *str)
+{
+	(void)str;
+	teei_fixed_addr = 1;
+	memblock_reserve(TEEI_FIXED_RSV_BASE, TEEI_FIXED_RSV_SIZE);
+	pr_err("[612_diag] fixed addr mode reserved 0x%lx..0x%lx\n",
+	       TEEI_FIXED_RSV_BASE, TEEI_FIXED_RSV_BASE + TEEI_FIXED_RSV_SIZE);
+	return 1;
+}
+early_param("teei_fixed_addr", teei_fixed_addr_setup);
 
 #define TEEI_SWITCH_BIG_CORE
 
@@ -570,15 +590,20 @@ static int init_teei_framework(void)
 	secure_wq = create_workqueue("Secure Call");
 	TEEI_BOOT_FOOTPRINT("TEEI WorkQueue Created");
 
+	if (teei_fixed_addr) {
+		boot_vfs_addr = (unsigned long)phys_to_virt(TEEI_FIXED_VFS_PA);
+	} else {
 #ifdef UT_DMA_ZONE
-	boot_vfs_addr = (unsigned long)__get_free_pages(GFP_KERNEL | GFP_DMA,
-					get_order(ROUND_UP(VFS_SIZE, SZ_4K)));
+		boot_vfs_addr = (unsigned long)__get_free_pages(GFP_KERNEL | GFP_DMA,
+						get_order(ROUND_UP(VFS_SIZE, SZ_4K)));
 #else
-	boot_vfs_addr = (unsigned long) __get_free_pages(GFP_KERNEL,
-					get_order(ROUND_UP(VFS_SIZE, SZ_4K)));
+		boot_vfs_addr = (unsigned long) __get_free_pages(GFP_KERNEL,
+						get_order(ROUND_UP(VFS_SIZE, SZ_4K)));
 #endif
-	if ((unsigned char *)boot_vfs_addr == NULL)
-		return TEEI_BOOT_ERROR_CREATE_VFS_ADDR;
+		if ((unsigned char *)boot_vfs_addr == NULL)
+			return TEEI_BOOT_ERROR_CREATE_VFS_ADDR;
+	}
+	teei_diag_vfs_pa = virt_to_phys((void *)boot_vfs_addr);
 
 	TEEI_BOOT_FOOTPRINT("TEEI VFS Buffer Created");
 	pr_err("[612_diag] init_teei_framework vfs_va=0x%lx vfs_pa=0x%llx tlog_pa=0x%llx cpu=%d\n",
@@ -595,7 +620,8 @@ static int init_teei_framework(void)
 
 	TEEI_BOOT_FOOTPRINT("TEEI BOOT Stage1 Completed");
 
-	free_pages(boot_vfs_addr, get_order(ROUND_UP(VFS_SIZE, SZ_4K)));
+	if (!teei_fixed_addr)
+		free_pages(boot_vfs_addr, get_order(ROUND_UP(VFS_SIZE, SZ_4K)));
 
 	boot_soter_flag = END_STATUS;
 	if (soter_error_flag == 1)
