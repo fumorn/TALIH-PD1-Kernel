@@ -19,6 +19,8 @@
 #include <linux/seq_file.h>
 #include <linux/workqueue.h>
 #include <linux/jiffies.h>
+#include <linux/io.h>
+#include <linux/ktime.h>
 
 #include <teei_client_main.h>
 #ifdef CONFIG_MTK_TEE_SANITY
@@ -48,50 +50,163 @@ void teei_notify_log_fn(void)
 
 static int teei_dump_count;
 
+u64 teei_diag_smc_ns;
+
+#define TEEI_ATF_LOG_PA		0xbfe00000ULL
+#define TEEI_ATF_LOG_SIZE	0x40000
+#define TEEI_TLOG_PRINT_MAX	32768
+
+static struct delayed_work teei_dump_work;
+static u32 teei_printed_end;
+static u32 teei_printed_total;
+static u32 teei_atf_end;
+static u64 teei_atf_hash;
+static bool teei_atf_hash_valid;
+static void *teei_atf_map;
+static int teei_atf_printed;
+static bool teei_atf_map_tried;
+
+static u64 teei_hash_bytes(const void *p, size_t len)
+{
+	const u8 *b = p;
+	u64 h = 1469598103934665603ULL;
+	size_t i;
+
+	for (i = 0; i < len; i++) {
+		h ^= b[i];
+		h *= 1099511628211ULL;
+	}
+	return h;
+}
+
+static void teei_print_block(const char *tag, const u8 *buf, int len)
+{
+	char line[201];
+	int i, n = 0;
+
+	for (i = 0; i < len; i++) {
+		u8 c = buf[i];
+
+		if (c == '\n') {
+			line[n] = '\0';
+			if (n)
+				pr_err("[%s] %s\n", tag, line);
+			n = 0;
+			continue;
+		}
+		if (c == '\r')
+			continue;
+		line[n++] = (c >= 0x20 && c < 0x7e) ? c : '.';
+		if (n == 200) {
+			line[n] = '\0';
+			pr_err("[%s] %s\n", tag, line);
+			n = 0;
+		}
+	}
+	if (n) {
+		line[n] = '\0';
+		pr_err("[%s] %s\n", tag, line);
+	}
+}
+
+static void teei_dump_atf(void)
+{
+	u8 *p;
+	u32 end;
+	u64 h;
+
+	if (!teei_atf_map) {
+		if (teei_atf_map_tried)
+			return;
+		teei_atf_map_tried = true;
+		teei_atf_map = memremap(TEEI_ATF_LOG_PA, TEEI_ATF_LOG_SIZE,
+					 MEMREMAP_WB);
+		pr_err("[612_atf] memremap 0x%llx -> %px\n",
+			TEEI_ATF_LOG_PA, teei_atf_map);
+		if (!teei_atf_map)
+			return;
+	}
+	p = teei_atf_map;
+	h = teei_hash_bytes(p, TEEI_ATF_LOG_SIZE);
+	if (teei_atf_hash_valid && h == teei_atf_hash)
+		return;
+	teei_atf_hash = h;
+	teei_atf_hash_valid = true;
+	end = TEEI_ATF_LOG_SIZE;
+	while (end > 0 && p[end - 1] == 0)
+		end--;
+	pr_err("[612_atf] changed t=%dms end=0x%x hash=0x%llx\n",
+		teei_dump_count, end, h);
+	if (end > teei_atf_end && teei_atf_printed < 8000) {
+		u32 start = teei_atf_end;
+		u32 n;
+
+		if (end - start > 1200)
+			start = end - 1200;
+		n = end - start;
+		teei_print_block("612_atf", p + start, n);
+		teei_atf_printed += n;
+		teei_atf_end = end;
+	}
+}
+
 static void teei_dump_log_now(void)
 {
 	struct tz_log_state *s = g_tz_log_state;
-	struct log_rb *log;
-	uint32_t put, alloc, sz, n, start, i;
-	char buf[257];
 
-	if (!s || !s->log)
-		return;
-	log = s->log;
-	put = log->put;
-	alloc = log->alloc;
-	sz = log->sz;
-	pr_err("[612_diag] tz_log put=0x%x alloc=0x%x sz=0x%x boot_put=0x%x\n",
-		put, alloc, sz, s->boot_log ? s->boot_log->put : 0);
-	if (put == 0 || sz == 0 || (sz & (sz - 1)) != 0 || sz > TZ_LOG_SIZE)
-		return;
-	n = put < 256 ? put : 256;
-	if (n > sz)
-		n = sz;
-	start = put - n;
-	for (i = 0; i < n; i++) {
-		char c = log->data[(start + i) & (sz - 1)];
+	if (s && s->log) {
+		struct log_rb *log = s->log;
+		u8 *base = (u8 *)log;
+		u32 put = READ_ONCE(log->put);
+		u32 alloc = READ_ONCE(log->alloc);
+		u32 sz = READ_ONCE(log->sz);
+		u32 end = TZ_LOG_SIZE;
+		long long t = -1;
 
-		buf[i] = (c >= 0x20 && c < 0x7f) ? c : '.';
+		if (teei_diag_smc_ns)
+			t = (ktime_get_ns() - teei_diag_smc_ns) / 1000000LL;
+		while (end > 0 && base[end - 1] == 0)
+			end--;
+		if (teei_dump_count == 0 || (teei_dump_count % 20) == 0 ||
+		    end != teei_printed_end)
+			pr_err("[612_tee] t=%lldms p=%d put=0x%x alloc=0x%x sz=0x%x end=0x%x\n",
+			       t, teei_dump_count, put, alloc, sz, end);
+		if (end > teei_printed_end &&
+		    teei_printed_total < TEEI_TLOG_PRINT_MAX) {
+			u32 start = teei_printed_end;
+			u32 n = end - start;
+
+			if (n > 4000)
+				n = 4000;
+			if (teei_printed_total + n > TEEI_TLOG_PRINT_MAX)
+				n = TEEI_TLOG_PRINT_MAX - teei_printed_total;
+			teei_print_block("612_tee", base + start, n);
+			teei_printed_total += n;
+			teei_printed_end = start + n;
+		}
 	}
-	buf[n] = '\0';
-	pr_err("[612_diag] tz_log[%u]: %s\n", n, buf);
+	teei_dump_atf();
 }
-
-static struct delayed_work teei_dump_work;
 
 static void teei_dump_work_fn(struct work_struct *work)
 {
 	teei_dump_log_now();
-	if (++teei_dump_count < 10)
-		schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(150));
+	teei_dump_count++;
+	if (teei_dump_count < 600)
+		schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(5));
 }
 
 void teei_start_log_dump_timer(void)
 {
 	teei_dump_count = 0;
+	teei_printed_end = 0;
+	teei_printed_total = 0;
+	teei_atf_end = 0;
+	teei_atf_hash_valid = false;
+	teei_atf_printed = 0;
+	teei_atf_map_tried = false;
 	INIT_DELAYED_WORK(&teei_dump_work, teei_dump_work_fn);
-	schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(100));
+	schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(5));
 }
 
 static int __tz_driver_read_logs(struct tz_log_state *s, char *buffer,
