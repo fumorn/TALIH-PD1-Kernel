@@ -83,15 +83,15 @@ static struct delayed_work teei_dump_work;
 static void teei_dump_work_fn(struct work_struct *work)
 {
 	teei_dump_log_now();
-	if (++teei_dump_count < 6)
-		schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(1500));
+	if (++teei_dump_count < 10)
+		schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(150));
 }
 
 void teei_start_log_dump_timer(void)
 {
 	teei_dump_count = 0;
 	INIT_DELAYED_WORK(&teei_dump_work, teei_dump_work_fn);
-	schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(1500));
+	schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(100));
 }
 
 static int __tz_driver_read_logs(struct tz_log_state *s, char *buffer,
