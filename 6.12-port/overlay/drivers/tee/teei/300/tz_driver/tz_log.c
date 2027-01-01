@@ -18,6 +18,7 @@
 #include <linux/debugfs.h>
 #include <linux/seq_file.h>
 #include <linux/workqueue.h>
+#include <linux/jiffies.h>
 
 #include <teei_client_main.h>
 #ifdef CONFIG_MTK_TEE_SANITY
@@ -77,6 +78,8 @@ static void teei_dump_log_now(void)
 	pr_err("[612_diag] tz_log[%u]: %s\n", n, buf);
 }
 
+static struct delayed_work teei_dump_work;
+
 static void teei_dump_work_fn(struct work_struct *work)
 {
 	teei_dump_log_now();
@@ -84,11 +87,10 @@ static void teei_dump_work_fn(struct work_struct *work)
 		schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(1500));
 }
 
-static DECLARE_DELAYED_WORK(teei_dump_work, teei_dump_work_fn);
-
 void teei_start_log_dump_timer(void)
 {
 	teei_dump_count = 0;
+	INIT_DELAYED_WORK(&teei_dump_work, teei_dump_work_fn);
 	schedule_delayed_work(&teei_dump_work, msecs_to_jiffies(1500));
 }
 
