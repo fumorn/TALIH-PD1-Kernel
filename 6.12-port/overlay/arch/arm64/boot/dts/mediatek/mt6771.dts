@@ -1032,7 +1032,7 @@
 					phandle = <0x6d>;
 				};
 
-				buck_vgpu {
+				buck_vgpu: buck_vgpu {
 					regulator-always-on;
 					regulator-name = "vgpu";
 					regulator-min-microvolt = <0x7a120>;
@@ -1191,7 +1191,7 @@
 					phandle = <0x7e>;
 				};
 
-				ldo_vsram_gpu {
+				ldo_vsram_gpu: ldo_vsram_gpu {
 					regulator-always-on;
 					regulator-name = "vsram_gpu";
 					regulator-min-microvolt = <0x7a120>;
@@ -2431,6 +2431,8 @@
 		reg = <0x00 0x13040000 0x00 0x4000>;
 		interrupts = <0x00 0x116 0x08 0x00 0x117 0x08 0x00 0x118 0x08>;
 		interrupt-names = "GPU\0MMU\0JOB";
+		vgpu-supply = <&buck_vgpu>;
+		vsram_gpu-supply = <&ldo_vsram_gpu>;
 	};
 
 	gpufreq {

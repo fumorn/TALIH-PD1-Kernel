@@ -77,6 +77,7 @@ jobs:
             --enable SMP --set-val NR_CPUS 8 \
             --enable COMMON_CLK \
             --enable COMMON_CLK_MT6771 \
+            --enable MODULES --enable SYNC_FILE --module MALI_MIDGARD \
             --enable RESET_CONTROLLER \
             --enable MTK_PMIC_WRAP \
             --enable MFD_MT6397 \
@@ -161,10 +162,11 @@ jobs:
           export PATH="/usr/lib/llvm-18/bin:$PATH"
           export CCACHE_LOGFILE="$RUNNER_TEMP/ccache.log"
           MAKE_VARS=(ARCH=arm64 CC="ccache clang" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip)
-          make "${MAKE_VARS[@]}" KBUILD_BUILD_VERSION="${{ github.run_number }}" TEXT_OFFSET=0x00080000 -j"$(nproc)" Image dtbs
+          make "${MAKE_VARS[@]}" KBUILD_BUILD_VERSION="${{ github.run_number }}" TEXT_OFFSET=0x00080000 -j"$(nproc)" Image dtbs modules
           ccache --show-stats
           test -s arch/arm64/boot/Image
           test -s arch/arm64/boot/dts/mediatek/mt6771.dtb
+          test -s drivers/gpu/arm/midgard/mali_kbase.ko
           make "${MAKE_VARS[@]}" savedefconfig
           cp defconfig mt6771_min_defconfig
 
@@ -197,6 +199,7 @@ jobs:
           path: |
             linux-6.12/arch/arm64/boot/Image
             linux-6.12/arch/arm64/boot/dts/mediatek/mt6771.dtb
+            linux-6.12/drivers/gpu/arm/midgard/mali_kbase.ko
             linux-6.12/System.map
             linux-6.12/mt6771_min_defconfig
             linux-6.12/build-metadata.txt

@@ -1,0 +1,3 @@
+mali_kbase-y += $(MALI_PLATFORM_DIR)/mali_kbase_config_mt6771.o \
+	$(MALI_PLATFORM_DIR)/mt6771_gpu_power.o
+ccflags-y += -I$(src)/$(MALI_PLATFORM_DIR)

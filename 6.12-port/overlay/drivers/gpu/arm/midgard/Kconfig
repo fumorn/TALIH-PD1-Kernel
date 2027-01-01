@@ -1,0 +1,9 @@
+menuconfig MALI_MIDGARD
+	tristate "Mali Midgard/Bifrost kbase GPU driver (MT6771 port)"
+	depends on OF
+	select DMA_SHARED_BUFFER
+	select SYNC_FILE
+	help
+	  Mali kbase r26p0 kernel driver ported from the MT6771 4.14 vendor
+	  kernel to Linux 6.12. This port uses a minimal MT6771 platform glue
+	  and direct register power-up (no GED/gpufreq/mtk_idle dependencies).
