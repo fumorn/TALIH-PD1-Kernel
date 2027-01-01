@@ -108,6 +108,7 @@ jobs:
             --enable PM \
             --enable MULTIUSER --enable FUTEX --enable EPOLL \
             --enable UNIX --enable SIGNALFD --enable TIMERFD --enable EVENTFD \
+            --enable FILE_LOCKING \
             --enable INOTIFY_USER --enable FHANDLE --enable POSIX_TIMERS --enable SHMEM \
             --enable ADVISE_SYSCALLS --enable MEMBARRIER --enable RSEQ --enable AIO \
             --enable IO_URING --enable CACHESTAT_SYSCALL --enable CHECKPOINT_RESTORE \
