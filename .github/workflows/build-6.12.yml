@@ -98,6 +98,7 @@ jobs:
             --enable CRYPTO_XTS --enable CRYPTO_SHA256 --enable CRYPTO_AES --enable CRYPTO_SHA1 \
             --enable CRYPTO_USER_API_HASH --enable CRYPTO_USER_API_SKCIPHER \
             --enable MFD_SYSCON \
+            --enable DMA_SHARED_BUFFER --enable DMABUF_HEAPS --enable DMABUF_HEAPS_SYSTEM \
             --enable REGULATOR --enable REGULATOR_MT6358 \
             --enable BLOCK --enable SCSI --enable BLK_DEV_SD \
             --enable EXT4_FS --enable MD --enable BLK_DEV_DM \
