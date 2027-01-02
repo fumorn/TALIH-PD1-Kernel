@@ -523,39 +523,31 @@ int assign_irqs(struct kbase_device *kbdev)
 {
 	struct platform_device *pdev;
 	int i;
+	static const char *const irq_names[3] = { "GPU", "MMU", "JOB" };
+	static const int irq_tags[3] = { GPU_IRQ_TAG, MMU_IRQ_TAG, JOB_IRQ_TAG };
 
 	if (!kbdev)
 		return -ENODEV;
 
 	pdev = to_platform_device(kbdev->dev);
-	/* 3 IRQ resources */
+	/* 3 IRQs: Linux 6.12 of_device_alloc no longer creates IORESOURCE_IRQ
+	 * resources from DT, so look them up by name (DT interrupt-names).
+	 */
 	for (i = 0; i < 3; i++) {
-		struct resource *irq_res;
-		int irqtag;
+		int irq;
 
-		irq_res = platform_get_resource(pdev, IORESOURCE_IRQ, i);
-		if (!irq_res) {
-			dev_err(kbdev->dev, "No IRQ resource at index %d\n", i);
-			return -ENOENT;
+		irq = platform_get_irq_byname(pdev, irq_names[i]);
+		if (irq < 0) {
+			if (irq == -EPROBE_DEFER)
+				return irq;
+			irq = platform_get_irq(pdev, i);
+			if (irq < 0) {
+				dev_err(kbdev->dev, "No IRQ resource at index %d\n", i);
+				return -ENOENT;
+			}
 		}
-
-#ifdef CONFIG_OF
-		if (!strncasecmp(irq_res->name, "JOB", 4)) {
-			irqtag = JOB_IRQ_TAG;
-		} else if (!strncasecmp(irq_res->name, "MMU", 4)) {
-			irqtag = MMU_IRQ_TAG;
-		} else if (!strncasecmp(irq_res->name, "GPU", 4)) {
-			irqtag = GPU_IRQ_TAG;
-		} else {
-			dev_err(&pdev->dev, "Invalid irq res name: '%s'\n",
-				irq_res->name);
-			return -EINVAL;
-		}
-#else
-		irqtag = i;
-#endif /* CONFIG_OF */
-		kbdev->irqs[irqtag].irq = irq_res->start;
-		kbdev->irqs[irqtag].flags = irq_res->flags & IRQF_TRIGGER_MASK;
+		kbdev->irqs[irq_tags[i]].irq = irq;
+		kbdev->irqs[irq_tags[i]].flags = 0;
 	}
 
 	return 0;
