@@ -29,7 +29,7 @@
 #include "ext4_extents.h"
 #include "ext4_jbd2.h"
 
-static inline loff_t ext4_verity_metadata_pos(const struct inode *inode)
+static inline loff_t ext4_verity_metadata_pos(struct inode *inode)
 {
 	u64 pos = READ_ONCE(EXT4_I(inode)->i_verity_metadata_pos);
 
