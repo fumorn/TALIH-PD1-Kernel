@@ -80,6 +80,8 @@ jobs:
             --enable NEW_LEDS --enable LEDS_CLASS \
             --enable DRM --enable DRM_MEDIATEK --enable DRM_FBDEV_EMULATION \
             --enable FRAMEBUFFER_CONSOLE \
+            --enable CMA --enable DMA_CMA --set-val CMA_SIZE_MBYTES 64 \
+            --enable ZONE_DMA32 \
             --enable COMMON_CLK_MT6771_MMSYS \
             --enable PHY_MTK_MIPI_DSI \
             --enable DRM_PANEL_HX83102P \
