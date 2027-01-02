@@ -36,8 +36,28 @@ jobs:
         run: |
           set -euxo pipefail
           export DEBIAN_FRONTEND=noninteractive
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 libssl-dev flex bison bc ccache
+          # ubuntu-24.04 runners preinstall clang/llvm-18, flex, bison, libssl-dev and
+          # binutils. Only apt-install what is actually missing; installing the full
+          # clang/lld/llvm-18 set unconditionally took ~16 min.
+          MISSING=""
+          [ -x /usr/lib/llvm-18/bin/clang ] || MISSING="$MISSING clang-18"
+          [ -x /usr/lib/llvm-18/bin/ld.lld ] || MISSING="$MISSING lld-18"
+          for b in llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-strip; do
+            [ -x "/usr/lib/llvm-18/bin/$b" ] || { MISSING="$MISSING llvm-18"; break; }
+          done
+          for t in ccache flex bison bc; do
+            command -v "$t" >/dev/null 2>&1 || MISSING="$MISSING $t"
+          done
+          [ -f /usr/include/openssl/opensslv.h ] || MISSING="$MISSING libssl-dev"
+          if [ -n "$MISSING" ]; then
+            echo "Installing missing build deps:$MISSING"
+            if ! sudo -E apt-get install -y --no-install-recommends $MISSING; then
+              sudo -E apt-get -o Acquire::ForceIPv4=true update
+              sudo -E apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends $MISSING
+            fi
+          else
+            echo 'All build dependencies are preinstalled; skipping apt.'
+          fi
           /usr/lib/llvm-18/bin/clang --version | head -1
           /usr/lib/llvm-18/bin/ld.lld --version | head -1
           ccache --version | head -1
