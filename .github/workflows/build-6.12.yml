@@ -103,6 +103,7 @@ jobs:
             --enable REGULATOR --enable REGULATOR_MT6358 \
             --enable BLOCK --enable SCSI --enable BLK_DEV_SD \
             --enable EXT4_FS --enable MD --enable BLK_DEV_DM \
+            --enable QUOTA --enable QFMT_V2 \
             --enable SCSI_UFSHCD --enable SCSI_UFSHCD_PLATFORM \
             --enable SCSI_UFS_MEDIATEK --enable PHY_MTK_UFS \
             --enable PM \
