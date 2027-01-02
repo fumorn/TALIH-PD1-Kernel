@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SND_SOC_MT6771_STUB
+	tristate "ASoC stub sound card for MT6771 (vendor HAL bring-up)"
+	depends on OF
+	depends on SND_SOC
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	help
+	  Minimal ASoC platform/codec/machine stub for the MT6771 vendor
+	  audio HAL bring-up. It exposes the legacy card id, PCM stream
+	  names and mixer controls expected by the vendor HAL without
+	  programming the real audio hardware.
+
+	  This is a bring-up aid only and must not be used for production
+	  audio. Say Y for the HAL bring-up test build.

@@ -917,6 +917,27 @@
 				phandle = <0x66>;
 			};
 
+			mt6358keys {
+				compatible = "mediatek,mt6358-keys";
+				mediatek,long-press-mode = <0x02>;
+				power-off-time-sec = <0x01>;
+
+				power {
+					linux,keycodes = <0x74>;
+					wakeup-source;
+				};
+
+				home {
+					linux,keycodes = <0x73>;
+				};
+			};
+
+			mt6358_thermal {
+				compatible = "mediatek,mt6358-thermal";
+				io-channels = <0x67 0x03>;
+				io-channel-names = "chip_temp";
+			};
+
 			mt635x-auxadc {
 				compatible = "mediatek,mt6358-auxadc";
 				#io-channel-cells = <0x01>;
@@ -2370,6 +2391,18 @@
 		reg = <0x00 0x11221000 0x00 0xc000>;
 	};
 
+	mt6771_afe_stub: mt6771-afe-stub {
+		compatible = "mediatek,mt6771-afe-stub";
+	};
+
+	mt6771_codec_stub: mt6771-codec-stub {
+		compatible = "mediatek,mt6771-codec-stub";
+	};
+
+	mt6771_sound_stub: mt6771-sound-stub {
+		compatible = "mediatek,mt6771-sound-stub";
+	};
+
 	mtk-btcvsd-snd@18000000 {
 		compatible = "mediatek,mtk-btcvsd-snd";
 		reg = <0x00 0x18000000 0x00 0x1000 0x00 0x18080000 0x00 0x10000>;
@@ -2475,6 +2508,13 @@
 	accdet {
 		compatible = "mediatek,pmic-accdet";
 		phandle = <0xa7>;
+	};
+
+	mt6358_battery {
+		compatible = "mediatek,mt6358-battery";
+		io-channels = <0x67 0x00>;
+		io-channel-names = "batadc";
+		status = "okay";
 	};
 
 	mt6358_gauge {

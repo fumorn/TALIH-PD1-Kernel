@@ -151,12 +151,23 @@ jobs:
             --enable USB_MTU3 --enable USB_MTU3_GADGET \
             --enable USB_CONFIGFS --enable USB_CONFIGFS_ACM \
             --enable CONFIGFS_FS --enable PHY_MTK_TPHY \
+            --enable POWER_SUPPLY \
+            --enable MFD_MT6370 \
+            --enable CHARGER_MT6370 \
+            --enable MEDIATEK_MT6370_ADC \
+            --enable THERMAL \
+            --enable THERMAL_OF \
+            --enable MT6358_BATTERY \
+            --enable MT6358_THERMAL \
             --enable DEBUG_INFO_NONE
           for cfg in netd.config teei.config; do
             while read -r opt; do
               if [ -n "$opt" ]; then scripts/config --enable "$opt"; fi
             done < ../6.12-port/$cfg
           done
+          scripts/config \
+            --enable SOUND --enable SND --enable SND_SOC \
+            --enable SND_SOC_MT6771_STUB
           make "${MAKE_VARS[@]}" olddefconfig
           grep -E '^CONFIG_(ARCH_MEDIATEK|SMP|NR_CPUS|COMMON_CLK|PINCTRL|PINCTRL_MT6771|PINCTRL_MTK_PARIS|EINT_MTK|GPIOLIB|MISC_FILESYSTEMS|PSTORE|PSTORE_RAM|PSTORE_CONSOLE|ARM64_4K_PAGES|ARM64_VA_BITS|ARM64_VA_BITS_39|ARM_PSCI_FW|ARM_GIC|ARM_GIC_V3|ARM_ARCH_TIMER|SERIAL_8250|SERIAL_8250_CONSOLE|SERIAL_8250_MT6577|SERIAL_AMBA_PL011|SERIAL_AMBA_PL011_CONSOLE|SERIAL_EARLYCON|BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|TMPFS|PROC_FS|SYSFS|BINFMT_ELF|ANDROID|ASHMEM|DEBUG_INFO_NONE|DEBUG_INFO)=' .config || true
           grep -E '^# CONFIG_DEBUG_INFO|^# CONFIG_ARM64_VA_BITS_52' .config || true
