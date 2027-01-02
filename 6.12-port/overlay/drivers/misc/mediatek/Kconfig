@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# MediaTek camera bring-up config symbols (Step 1).
+# These are placeholders until the vendor imgsensor/cam_cal drivers are
+# ported into this overlay; enabling them currently builds no code.
+#
+config MTK_PLATFORM
+	string
+	default "mt6771"
+
+config ARCH_MTK_PROJECT
+	string
+	default "tb8788p1_64_wifi"
+
+config CUSTOM_KERNEL_IMGSENSOR
+	string
+	default "s5k3l6_mipi_raw"
+
+config MTK_IMGSENSOR
+	bool "MediaTek image sensor driver (Step 1 placeholder)"
+	depends on ARCH_MEDIATEK
+	default n
+
+config MTK_CAM_CAL
+	bool "MediaTek camera calibration driver (Step 1 placeholder)"
+	depends on ARCH_MEDIATEK
+	default n

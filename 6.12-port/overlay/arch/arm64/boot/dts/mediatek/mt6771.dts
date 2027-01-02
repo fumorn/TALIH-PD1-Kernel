@@ -9,7 +9,7 @@
 
 	chosen {
 		stdout-path = "serial0:921600n8";
-		bootargs = "console=ttyS0,921600n8 earlycon=uart8250,mmio32,0x11002000";
+		bootargs = "console=tty0 console=ttyS0,921600n1 vmalloc=400M slub_debug=OFZPU swiotlb=noforce page_owner=on cgroup.memory=nosocket,nokmem androidboot.hardware=mt6771 firmware_class.path=/vendor/firmware loop.max_part=7 earlycon=ramoops,0x54410000";
 		kaslr-seed = <0x00 0x00>;
 		phandle = <0x4f>;
 	};
@@ -438,11 +438,6 @@
 		ranges;
 		phandle = <0x53>;
 
-		pstore-reserved {
-			no-map;
-			reg = <0x00 0x54410000 0x00 0xe0000>;
-		};
-
 		zmc-default {
 			compatible = "mediatek,zone_movable_cma";
 			size = <0x00 0x2d000000>;
@@ -695,7 +690,7 @@
 	};
 
 	i2c@11011000 {
-		compatible = "mediatek,i2c";
+		compatible = "mediatek,mt6771-i2c", "mediatek,i2c";
 		id = <0x01>;
 		reg = <0x00 0x11011000 0x00 0x1000 0x00 0x11000480 0x00 0x80>;
 		interrupts = <0x00 0x55 0x08>;
@@ -705,6 +700,21 @@
 		mediatek,hs_only;
 		mediatek,skip_scp_sema;
 		phandle = <0x59>;
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		clock-frequency = <0x61a80>;
+
+		mxc6655@15 {
+			compatible = "memsic,mxc6655";
+			reg = <0x15>;
+			status = "okay";
+		};
+
+		stk3335@57 {
+			compatible = "sensortek,stk3335";
+			reg = <0x57>;
+			status = "okay";
+		};
 	};
 
 	i2c@11009000 {
@@ -2459,6 +2469,15 @@
 		phandle = <0x47>;
 	};
 
+	gpu_opp_table: opp-table-gpu {
+		compatible = "operating-points-v2";
+
+		opp-300000000 {
+			opp-hz = /bits/ 64 <300000000>;
+			opp-microvolt = <900000 900000 900000>;
+		};
+	};
+
 	mali@13040000 {
 		compatible = "mediatek,mali\0arm,mali-midgard\0arm,mali-bifrost";
 		reg = <0x00 0x13040000 0x00 0x4000>;
@@ -2466,6 +2485,7 @@
 		interrupt-names = "GPU\0MMU\0JOB";
 		vgpu-supply = <&buck_vgpu>;
 		vsram_gpu-supply = <&ldo_vsram_gpu>;
+		operating-points-v2 = <&gpu_opp_table>;
 	};
 
 	gpufreq {
@@ -4926,5 +4946,196 @@
 		ssusb_ip_sleep = "/ssusb_ip_sleep";
 		mt6370_pmu = "/mt6370_pmu_dts";
 		mt6370_typec = "/type_c_port0";
+	};
+};
+
+/* -------------------------------------------------------------------------
+ * Camera Step 1 additions (from stock dtbo fragments 13/18/33/35/60 and
+ * vendor 4.14 cust_mt6771_camera.dtsi).  Path references are used because
+ * this DTS was decompiled and has no node labels.
+ * NOTE: pinmux values follow the stock dtbo for this board:
+ *   cam0 rst=GPIO160, pnd=GPIO153; cam1 rst=GPIO112, pnd=GPIO110;
+ *   cam0 mclk=GPIO99(CMMCLK0), cam1 mclk=GPIO100(CMMCLK1); vcamaf=GPIO169.
+ * ------------------------------------------------------------------------- */
+&{/1000b000.pinctrl} {
+	camera_pins_default: camdefault {
+	};
+
+	camera_pins_cam0_rst_0: cam0-rst-0 {
+		pins_cmd_dat {
+			pinmux = <0xa000>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+	camera_pins_cam0_rst_1: cam0-rst-1 {
+		pins_cmd_dat {
+			pinmux = <0xa000>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	camera_pins_cam0_pnd_0: cam0-pnd-0 {
+		pins_cmd_dat {
+			pinmux = <0x9900>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+	camera_pins_cam0_pnd_1: cam0-pnd-1 {
+		pins_cmd_dat {
+			pinmux = <0x9900>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	camera_pins_cam1_rst_0: cam1-rst-0 {
+		pins_cmd_dat {
+			pinmux = <0x7000>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+	camera_pins_cam1_rst_1: cam1-rst-1 {
+		pins_cmd_dat {
+			pinmux = <0x7000>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	camera_pins_cam1_pnd_0: cam1-pnd-0 {
+		pins_cmd_dat {
+			pinmux = <0x6e00>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+	camera_pins_cam1_pnd_1: cam1-pnd-1 {
+		pins_cmd_dat {
+			pinmux = <0x6e00>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	camera_pins_cam0_mclk_off: cam0-mclk-off {
+		pins_cmd_dat {
+			pinmux = <0x6300>;
+		};
+	};
+	camera_pins_cam0_mclk_on: cam0-mclk-on {
+		pins_cmd_dat {
+			pinmux = <0x6301>;
+		};
+	};
+	camera_pins_cam1_mclk_off: cam1-mclk-off {
+		pins_cmd_dat {
+			pinmux = <0x6400>;
+		};
+	};
+	camera_pins_cam1_mclk_on: cam1-mclk-on {
+		pins_cmd_dat {
+			pinmux = <0x6401>;
+		};
+	};
+	camera_pins_cam0_vcamaf_on: cam0-vcamaf-on {
+		pins_cmd_dat {
+			pinmux = <0xa900>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	camera_pins_cam0_vcamaf_off: cam0-vcamaf-off {
+		pins_cmd_dat {
+			pinmux = <0xa900>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+	camera_pins_cam1_vcamaf_on: cam1-vcamaf-on {
+		pins_cmd_dat {
+			pinmux = <0xa900>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	camera_pins_cam1_vcamaf_off: cam1-vcamaf-off {
+		pins_cmd_dat {
+			pinmux = <0xa900>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+};
+
+&{/kd_camera_hw1@1a040000} {
+	pinctrl-names = "default",
+			"cam0_rst0", "cam0_rst1",
+			"cam0_pnd0", "cam0_pnd1",
+			"cam1_rst0", "cam1_rst1",
+			"cam1_pnd0", "cam1_pnd1",
+			"cam0_mclk_off", "cam0_mclk_on",
+			"cam1_mclk_off", "cam1_mclk_on",
+			"cam_ldo_vcamaf_1", "cam_ldo_vcamaf_0",
+			"cam_ldo_sub_vcamaf_1", "cam_ldo_sub_vcamaf_0";
+	pinctrl-0 = <&camera_pins_default>;
+	pinctrl-1 = <&camera_pins_cam0_rst_0>;
+	pinctrl-2 = <&camera_pins_cam0_rst_1>;
+	pinctrl-3 = <&camera_pins_cam0_pnd_0>;
+	pinctrl-4 = <&camera_pins_cam0_pnd_1>;
+	pinctrl-5 = <&camera_pins_cam1_rst_0>;
+	pinctrl-6 = <&camera_pins_cam1_rst_1>;
+	pinctrl-7 = <&camera_pins_cam1_pnd_0>;
+	pinctrl-8 = <&camera_pins_cam1_pnd_1>;
+	pinctrl-9 = <&camera_pins_cam0_mclk_off>;
+	pinctrl-10 = <&camera_pins_cam0_mclk_on>;
+	pinctrl-11 = <&camera_pins_cam1_mclk_off>;
+	pinctrl-12 = <&camera_pins_cam1_mclk_on>;
+	pinctrl-13 = <&camera_pins_cam0_vcamaf_on>;
+	pinctrl-14 = <&camera_pins_cam0_vcamaf_off>;
+	pinctrl-15 = <&camera_pins_cam1_vcamaf_on>;
+	pinctrl-16 = <&camera_pins_cam1_vcamaf_off>;
+	/* stock dtbo fragment@60 mapping: vcama(_sub)=vcama1, vcamd(_sub)=vcamd, vcamio(_sub)=vcamio */
+	vcama-supply = <0x85>;
+	vcama_sub-supply = <0x85>;
+	vcamd-supply = <0x79>;
+	vcamd_sub-supply = <0x79>;
+	vcamio-supply = <0x78>;
+	vcamio_sub-supply = <0x78>;
+	status = "okay";
+};
+
+&{/i2c@11009000} {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	camera_main@1a {
+		compatible = "mediatek,camera_main";
+		reg = <0x1a>;
+		status = "okay";
+	};
+	camera_main_af@72 {
+		compatible = "mediatek,camera_main_af";
+		reg = <0x72>;
+		status = "okay";
+	};
+	camera_main_eeprom@50 {
+		compatible = "mediatek,camera_main_eeprom";
+		reg = <0x50>;
+		status = "okay";
+	};
+};
+
+&{/i2c@11008000} {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	camera_sub@10 {
+		compatible = "mediatek,camera_sub";
+		reg = <0x10>;
+		status = "okay";
 	};
 };

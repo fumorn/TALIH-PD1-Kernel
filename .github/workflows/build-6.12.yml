@@ -85,6 +85,9 @@ jobs:
             --enable RTC_CLASS --enable RTC_DRV_MT6397 \
             --enable INPUT --enable KEYBOARD_MTK_PMIC \
             --enable I2C --enable I2C_MT65XX --enable I2C_CHARDEV \
+            --enable IIO_BUFFER --enable IIO_TRIGGERED_BUFFER \
+            --enable MXC4005 --enable STK3310 \
+            --enable MTK_IMGSENSOR --enable MTK_CAM_CAL \
             --enable ANDROID_BINDER_IPC --enable ANDROID_BINDERFS \
             --enable ASHMEM \
             --enable SECURITY --enable SECURITY_NETWORK --enable SECURITY_SELINUX \

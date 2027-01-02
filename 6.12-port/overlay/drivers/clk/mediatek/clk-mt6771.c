@@ -1307,3 +1307,133 @@ static void __init mtk_apmixedsys_init(struct device_node *node)
 }
 CLK_OF_DECLARE_DRIVER(mtk_apmixedsys, "mediatek,apmixed",
 		mtk_apmixedsys_init);
+
+/* -------------------------------------------------------------------------
+ * Camera / Image subsystem gate clocks (Step 1 bring-up draft)
+ * Ported from vendor 4.14 drivers/clk/mediatek/clk-mt6771.c
+ * (cam_clks / img_clks / mtk_camsys_init / mtk_imgsys_init).
+ * Notes:
+ *  - 6.12 uses clk_hw_onecell_data + of_clk_add_hw_provider.
+ *  - 4.14 marked LARB/SENINF/CAMSV/CCU gates as "dummy" ops; upstream 6.12
+ *    has no mtk_clk_gate_ops_dummy, so all gates use setclr ops here.
+ *  - scpsys (SCP_SYS_DIS/ISP/CAM) is NOT provided by this patch; it is
+ *    still required by seninf/imgsensor (SCP_SYS_DIS/SCP_SYS_CAM) and will
+ *    be added by a separate clk-mt6771-pg/scpsys port.
+ * ------------------------------------------------------------------------- */
+static const struct mtk_gate_regs cam_cg_regs = {
+	.sta_ofs = 0x0,
+	.clr_ofs = 0x8,
+	.set_ofs = 0x4,
+};
+
+#define GATE_CAM(_id, _name, _parent, _shift) {		\
+		.id = _id,					\
+		.name = _name,					\
+		.parent_name = _parent,				\
+		.regs = &cam_cg_regs,				\
+		.shift = _shift,				\
+		.ops = &mtk_clk_gate_ops_setclr,		\
+	}
+
+static const struct mtk_gate cam_clks[] = {
+	GATE_CAM(CAMSYS_LARB6_CGPDN, "camsys_larb6", "cam_sel", 0),
+	GATE_CAM(CAMSYS_DFP_VAD_CGPDN, "camsys_dfp_vad", "cam_sel", 1),
+	GATE_CAM(CAMSYS_LARB3_CGPDN, "camsys_larb3", "cam_sel", 2),
+	GATE_CAM(CAMSYS_CAM_CGPDN, "camsys_cam", "cam_sel", 6),
+	GATE_CAM(CAMSYS_CAMTG_CGPDN, "camsys_camtg", "cam_sel", 7),
+	GATE_CAM(CAMSYS_SENINF_CGPDN, "camsys_seninf", "cam_sel", 8),
+	GATE_CAM(CAMSYS_CAMSV0_CGPDN, "camsys_camsv0", "cam_sel", 9),
+	GATE_CAM(CAMSYS_CAMSV1_CGPDN, "camsys_camsv1", "cam_sel", 10),
+	GATE_CAM(CAMSYS_CAMSV2_CGPDN, "camsys_camsv2", "cam_sel", 11),
+	GATE_CAM(CAMSYS_CCU_CGPDN, "camsys_ccu", "cam_sel", 12),
+};
+
+static void __init mtk_camsys_init(struct device_node *node)
+{
+	struct clk_hw_onecell_data *clk_data;
+	void __iomem *base;
+	int r;
+
+	base = of_iomap(node, 0);
+	if (!base) {
+		pr_notice("%s(): ioremap failed\n", __func__);
+		return;
+	}
+	clk_data = mtk_alloc_clk_data(CAMSYS_NR_CLK);
+	if (!clk_data)
+		return;
+
+	mtk_clk_register_gates(NULL, node, cam_clks, ARRAY_SIZE(cam_clks),
+			       clk_data);
+
+	r = of_clk_add_hw_provider(node, of_clk_hw_onecell_get, clk_data);
+	if (r) {
+		pr_notice("%s(): could not register clock provider: %d\n",
+			  __func__, r);
+		mtk_free_clk_data(clk_data);
+		return;
+	}
+
+	/* mirror vendor init: enable all camera gates (CAMSYS_CG = 0x1FFF) */
+	clk_writel(base + 0x4, 0x1fff);
+}
+CLK_OF_DECLARE_DRIVER(mtk_camsys, "mediatek,camsys", mtk_camsys_init);
+
+static const struct mtk_gate_regs img_cg_regs = {
+	.sta_ofs = 0x0,
+	.clr_ofs = 0x8,
+	.set_ofs = 0x4,
+};
+
+#define GATE_IMG(_id, _name, _parent, _shift) {		\
+		.id = _id,					\
+		.name = _name,					\
+		.parent_name = _parent,				\
+		.regs = &img_cg_regs,				\
+		.shift = _shift,				\
+		.ops = &mtk_clk_gate_ops_setclr,		\
+	}
+
+static const struct mtk_gate img_clks[] = {
+	GATE_IMG(IMG_LARB5, "imgsys_larb5", "img_sel", 0),
+	GATE_IMG(IMG_LARB2, "imgsys_larb2", "img_sel", 1),
+	GATE_IMG(IMG_DIP, "imgsys_dip", "img_sel", 2),
+	GATE_IMG(IMG_FDVT, "imgsys_fdvt", "img_sel", 3),
+	GATE_IMG(IMG_DPE, "imgsys_dpe", "img_sel", 4),
+	GATE_IMG(IMG_RSC, "imgsys_rsc", "img_sel", 5),
+	GATE_IMG(IMG_MFB, "imgsys_mfb", "img_sel", 6),
+	GATE_IMG(IMG_WPE_A, "imgsys_wpe_a", "img_sel", 7),
+	GATE_IMG(IMG_WPE_B, "imgsys_wpe_b", "img_sel", 8),
+	GATE_IMG(IMG_OWE, "imgsys_owe", "img_sel", 9),
+};
+
+static void __init mtk_imgsys_init(struct device_node *node)
+{
+	struct clk_hw_onecell_data *clk_data;
+	void __iomem *base;
+	int r;
+
+	base = of_iomap(node, 0);
+	if (!base) {
+		pr_notice("%s(): ioremap failed\n", __func__);
+		return;
+	}
+	clk_data = mtk_alloc_clk_data(IMG_NR_CLK);
+	if (!clk_data)
+		return;
+
+	mtk_clk_register_gates(NULL, node, img_clks, ARRAY_SIZE(img_clks),
+			       clk_data);
+
+	r = of_clk_add_hw_provider(node, of_clk_hw_onecell_get, clk_data);
+	if (r) {
+		pr_notice("%s(): could not register clock provider: %d\n",
+			  __func__, r);
+		mtk_free_clk_data(clk_data);
+		return;
+	}
+
+	/* mirror vendor init: enable all image gates (IMG_CG = 0x3FF) */
+	clk_writel(base + 0x4, 0x3ff);
+}
+CLK_OF_DECLARE_DRIVER(mtk_imgsys, "mediatek,imgsys", mtk_imgsys_init);

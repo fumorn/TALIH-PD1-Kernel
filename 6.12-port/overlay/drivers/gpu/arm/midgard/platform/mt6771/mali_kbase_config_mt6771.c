@@ -23,7 +23,7 @@ static int pm_callback_power_on(struct kbase_device *kbdev)
 	ret = mt6771_gpu_power_on(&g_gpu_power);
 	if (ret) {
 		dev_err(kbdev->dev, "mt6771-gpu: power_on failed: %d\n", ret);
-		return 0;
+		return ret;
 	}
 	return 1;
 }
