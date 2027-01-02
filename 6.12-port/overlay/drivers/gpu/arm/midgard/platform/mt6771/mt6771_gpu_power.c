@@ -355,7 +355,7 @@ static int mt6771_clock_set_freq(struct mt6771_gpu_power *p, u32 hz)
 	}
 
 	rate = clk_get_rate(p->mfg_pll);
-	if (rate < hz) {
+	if (rate + 1000 < hz) {
 		dev_err(p->dev, "mt6771-gpu: MFGPLL is %lu Hz, below %u Hz\n",
 			rate, hz);
 		return -EINVAL;
@@ -385,7 +385,7 @@ static int mt6771_clock_set_freq(struct mt6771_gpu_power *p, u32 hz)
 	}
 
 	rate = clk_get_rate(p->mfg_mux);
-	if (rate < hz) {
+	if (rate + 1000 < hz) {
 		dev_err(p->dev, "mt6771-gpu: TOP_MUX_MFG is %lu Hz, below %u Hz\n",
 			rate, hz);
 		return -EINVAL;
