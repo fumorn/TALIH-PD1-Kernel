@@ -77,6 +77,12 @@ jobs:
             --enable SMP --set-val NR_CPUS 8 \
             --enable COMMON_CLK \
             --enable COMMON_CLK_MT6771 \
+            --enable NEW_LEDS --enable LEDS_CLASS \
+            --enable DRM --enable DRM_MEDIATEK --enable DRM_FBDEV_EMULATION \
+            --enable FRAMEBUFFER_CONSOLE \
+            --enable COMMON_CLK_MT6771_MMSYS \
+            --enable PHY_MTK_MIPI_DSI \
+            --enable DRM_PANEL_HX83102P \
             --enable MODULES --enable SYNC_FILE --module MALI_MIDGARD \
             --enable RESET_CONTROLLER \
             --enable MTK_PMIC_WRAP \

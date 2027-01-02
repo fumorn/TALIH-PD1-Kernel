@@ -5139,3 +5139,5 @@
 		status = "okay";
 	};
 };
+
+#include "mt6771-display.dtsi"

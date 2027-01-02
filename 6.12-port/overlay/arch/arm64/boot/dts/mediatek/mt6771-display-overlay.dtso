@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * Standalone DTBO reference fragment for the MT6771 display bring-up.
+ *
+ * This is the overlay form of mt6771-display.dtsi for a base DTB that was
+ * compiled with -@ and exposes the labels mmsys, pio, apmixedsys and
+ * mipi_tx0 (mt6771.dts + mt6771-display.dtsi already provide mmsys, pio,
+ * apmixedsys; mipi_tx0 only exists if the base carries it before overlay
+ * apply).  For the normal 6.12 CI flow use mt6771-display.dtsi directly in
+ * the base DTS; keep this fragment for DTBO-based experiments.
+ *
+ * Build: dtc -@ -I dts -O dtb -o mt6771-display-overlay.dtbo \
+ *            mt6771-display-overlay.dtso
+ */
+
+#include <dt-bindings/clock/mt6771-clk.h>
+#include <dt-bindings/gpio/gpio.h>
+
+/dts-v1/;
+/plugin/;
+
+&{/mmsys_config@14000000} {
+	compatible = "mediatek,mt6771-mmsys", "syscon";
+	#clock-cells = <1>;
+	#reset-cells = <1>;
+	status = "okay";
+};
+
+&{/mipi_tx0@11e50000} {
+	compatible = "mediatek,mt6771-mipi-tx";
+	clocks = <&apmixedsys APMIXED_MMSYS_F26M>;
+	#clock-cells = <0>;
+	#phy-cells = <0>;
+	clock-output-names = "mipi_tx0_pll";
+	drive-strength-microamp = <4600>;
+	status = "okay";
+};
+
+&{/disp_mutex@14016000} {
+	compatible = "mediatek,mt6771-disp-mutex";
+	status = "okay";
+};
+
+&{/disp_ovl0@14008000} {
+	compatible = "mediatek,mt6771-disp-ovl";
+	clocks = <&mmsys MMSYS_DISP_OVL0>;
+	status = "okay";
+};
+
+&{/disp_rdma0@1400b000} {
+	compatible = "mediatek,mt6771-disp-rdma";
+	clocks = <&mmsys MMSYS_DISP_RDMA0>;
+	status = "okay";
+};
+
+&{/dsi0@14014000} {
+	compatible = "mediatek,mt6771-dsi";
+	clocks = <&mmsys MMSYS_DSI0_MM_CK>,
+		 <&mmsys MMSYS_DSI0_IF_CK>,
+		 <&mipi_tx0>;
+	clock-names = "engine", "digital", "hs";
+	phys = <&mipi_tx0>;
+	phy-names = "dphy";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	port {
+		dsi0_out: endpoint {
+			remote-endpoint = <&panel_in>;
+		};
+	};
+
+	panel@0 {
+		compatible = "hx,hx83102p";
+		reg = <0>;
+		reset-gpios = <&pio 45 GPIO_ACTIVE_HIGH>;
+		dvdd-gpios = <&pio 55 GPIO_ACTIVE_HIGH>;
+		avdd-gpios = <&pio 70 GPIO_ACTIVE_HIGH>;
+		ext-pwr-gpios = <&pio 86 GPIO_ACTIVE_HIGH>;
+		bl-gpios = <&pio 18 GPIO_ACTIVE_HIGH>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi0_out>;
+			};
+		};
+	};
+};

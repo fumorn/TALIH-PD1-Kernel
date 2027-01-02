@@ -155,3 +155,4 @@ obj-$(CONFIG_COMMON_CLK_MT8365_VENC) += clk-mt8365-venc.o
 obj-$(CONFIG_COMMON_CLK_MT8516) += clk-mt8516-apmixedsys.o clk-mt8516.o
 obj-$(CONFIG_COMMON_CLK_MT8516_AUDSYS) += clk-mt8516-aud.o
 obj-$(CONFIG_COMMON_CLK_MT6771) += clk-mt6771.o
+obj-$(CONFIG_COMMON_CLK_MT6771_MMSYS) += clk-mt6771-mm.o

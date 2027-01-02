@@ -1038,3 +1038,9 @@ config COMMON_CLK_MT6771
 	default ARCH_MEDIATEK && ARM64
 	help
 	  This driver supports MediaTek MT6771 basic clocks.
+
+config COMMON_CLK_MT6771_MMSYS
+	bool "Clock driver for MediaTek MT6771 mmsys"
+	depends on COMMON_CLK_MT6771
+	help
+	  This driver supports the MT6771 MMSYS display clock gates.

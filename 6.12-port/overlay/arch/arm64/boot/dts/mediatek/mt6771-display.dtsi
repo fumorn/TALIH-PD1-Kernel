@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * MT6771 display (mainline DRM/KMS) overlay for the stock 4.14-derived
+ * mt6771.dts. Include at the end of mt6771.dts:
+ *     #include "mt6771-display.dtsi"
+ * Minimal path: OVL0 -> RDMA0 -> DSI0 -> MIPI-TX PHY -> HX83102P panel.
+ * Nodes are merged into the existing stock nodes (same unit addresses).
+ */
+
+#include <dt-bindings/clock/mt6771-clk.h>
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	apmixedsys: apmixed@1000c000 {
+	};
+
+	pio: 1000b000.pinctrl {
+	};
+
+	mmsys: mmsys_config@14000000 {
+		compatible = "mediatek,mt6771-mmsys", "syscon";
+		#clock-cells = <1>;
+		#reset-cells = <1>;
+		status = "okay";
+	};
+
+	mipi_tx0: mipi_tx0@11e50000 {
+		compatible = "mediatek,mt6771-mipi-tx";
+		clocks = <&apmixedsys APMIXED_MMSYS_F26M>;
+		#clock-cells = <0>;
+		#phy-cells = <0>;
+		clock-output-names = "mipi_tx0_pll";
+		drive-strength-microamp = <4600>;
+		status = "okay";
+	};
+
+	disp_mutex0: disp_mutex@14016000 {
+		compatible = "mediatek,mt6771-disp-mutex";
+		status = "okay";
+	};
+
+	ovl0: disp_ovl0@14008000 {
+		compatible = "mediatek,mt6771-disp-ovl";
+		clocks = <&mmsys MMSYS_DISP_OVL0>;
+		status = "okay";
+	};
+
+	rdma0: disp_rdma0@1400b000 {
+		compatible = "mediatek,mt6771-disp-rdma";
+		clocks = <&mmsys MMSYS_DISP_RDMA0>;
+		status = "okay";
+	};
+
+	dsi0: dsi0@14014000 {
+		compatible = "mediatek,mt6771-dsi";
+		clocks = <&mmsys MMSYS_DSI0_MM_CK>,
+			 <&mmsys MMSYS_DSI0_IF_CK>,
+			 <&mipi_tx0>;
+		clock-names = "engine", "digital", "hs";
+		phys = <&mipi_tx0>;
+		phy-names = "dphy";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		port {
+			dsi0_out: endpoint {
+				remote-endpoint = <&panel_in>;
+			};
+		};
+
+		panel@0 {
+			compatible = "hx,hx83102p";
+			reg = <0>;
+			reset-gpios = <&pio 45 GPIO_ACTIVE_HIGH>;
+			dvdd-gpios = <&pio 55 GPIO_ACTIVE_HIGH>;
+			avdd-gpios = <&pio 70 GPIO_ACTIVE_HIGH>;
+			ext-pwr-gpios = <&pio 86 GPIO_ACTIVE_HIGH>;
+			bl-gpios = <&pio 18 GPIO_ACTIVE_HIGH>;
+
+			port {
+				panel_in: endpoint {
+					remote-endpoint = <&dsi0_out>;
+				};
+			};
+		};
+	};
+};
